@@ -1,1 +1,2903 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>【測試版】國立嘉義女子高級中學｜整潔評分系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+    /* A4 列印專用樣式 */
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: #ffffff;
+        padding: 0;
+        margin: 0;
+      }
+      @page {
+        size: A4 portrait;
+        margin: 10mm;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 測試版警示橫幅 -->
+  <div class="bg-amber-500 text-slate-950 px-3 py-1.5 text-center text-xs sm:text-sm font-bold shadow-xs z-40">
+    🧪 線上沙盒測試模式：所有評分、照片上傳與設定修改僅暫存於瀏覽器記憶體中，不會寫入正式 Google 試算表（重新整理即還原）。
+  </div>
+
+  <!-- 全域載入遮罩 -->
+  <div id="global-loader" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center">
+    <div class="bg-white rounded-2xl p-6 shadow-xl flex flex-col items-center max-w-xs mx-4 text-center">
+      <div class="w-10 h-10 border-4 border-teal-600 border-t-transparent rounded-full animate-spin mb-3"></div>
+      <p id="loader-text" class="text-slate-700 font-medium text-sm">測試環境模擬中...</p>
+    </div>
+  </div>
+
+  <!-- 全螢幕照片燈箱 -->
+  <div id="lightbox-modal" class="fixed inset-0 bg-black/90 z-50 hidden flex-col items-center justify-center p-4" onclick="closeLightbox()">
+    <button onclick="closeLightbox()" class="absolute top-4 right-4 bg-white/20 hover:bg-white/30 text-white rounded-full w-10 h-10 flex items-center justify-center text-xl font-bold">✕</button>
+    <img id="lightbox-img" src="" alt="現場照片放大" class="max-w-full max-h-[82vh] rounded-lg shadow-2xl object-contain" onclick="event.stopPropagation()" />
+    <p id="lightbox-caption" class="text-white/90 text-sm mt-3 text-center"></p>
+  </div>
+
+  <!-- Toast 訊息提示 -->
+  <div id="toast-container" class="fixed top-12 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-400 flex items-center justify-center font-bold text-slate-950 text-lg shadow-inner">測</div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight tracking-wide flex items-center gap-2">
+            <span>嘉義女中整潔評分系統</span>
+            <span class="px-2 py-0.5 text-[10px] rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40">SANDBOX 測試版</span>
+          </h1>
+          <p id="header-subtitle" class="text-xs text-slate-300">學務處衛生組｜載入週次中...</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="current-user-badge" class="hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-teal-300 border border-slate-700"></span>
+        <button id="btn-logout" onclick="logout()" class="hidden px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium transition">登出</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+
+    <!-- ==================== 1. 登入入口視圖 ==================== -->
+    <section id="view-login" class="max-w-2xl mx-auto">
+      <!-- 組長廣播看板 -->
+      <div id="login-broadcast-box" class="bg-sky-50 border-l-4 border-sky-600 rounded-r-xl p-4 mb-5 shadow-xs hidden">
+        <div class="flex items-start gap-2.5">
+          <span class="text-lg">📢</span>
+          <div>
+            <p class="text-xs font-bold text-sky-800 uppercase tracking-wider mb-0.5">衛生組廣播 / 本週檢查重點</p>
+            <p id="login-broadcast-text" class="text-sm text-sky-950 font-medium leading-relaxed"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 停評活動提示 -->
+      <div id="login-suspension-box" class="bg-amber-50 border-l-4 border-amber-500 rounded-r-xl p-4 mb-5 shadow-xs hidden">
+        <p class="text-sm font-bold text-amber-900" id="login-suspension-title"></p>
+        <p class="text-xs text-amber-800 mt-1" id="login-suspension-desc"></p>
+      </div>
+
+      <!-- 四角色切換頁籤 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="grid grid-cols-4 border-b border-slate-200 bg-slate-50 text-center text-xs sm:text-sm font-semibold">
+          <button type="button" onclick="switchLoginTab('student')" id="ltab-student" class="py-3.5 px-1 border-b-2 border-teal-600 text-teal-700 bg-white transition">學生評分員</button>
+          <button type="button" onclick="switchLoginTab('teacher')" id="ltab-teacher" class="py-3.5 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">師長評分</button>
+          <button type="button" onclick="switchLoginTab('homeroom')" id="ltab-homeroom" class="py-3.5 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">導師查詢</button>
+          <button type="button" onclick="switchLoginTab('admin')" id="ltab-admin" class="py-3.5 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">衛生組後台</button>
+        </div>
+
+        <div class="p-5 sm:p-7">
+          <!-- 1.1 學生評分員登入表單 -->
+          <form id="form-login-student" onsubmit="submitLoginStudent(event)" class="space-y-4">
+            <div class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-900">
+              <span>測試通行碼：<strong class="font-mono">8888</strong>（任意姓名皆可登入）</span>
+              <button type="button" onclick="quickFillTest('student')" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold">一鍵填入測試帳密</button>
+            </div>
+            <div class="bg-teal-50/70 rounded-xl p-3.5 text-xs text-teal-900 leading-relaxed border border-teal-100">
+              <p class="font-bold mb-1">📋 輪值規則提醒（09:55 ~ 10:10）</p>
+              <p>• 跨年級互評：<strong>高三評高二、高二評高一、高一評高三</strong>。</p>
+              <p>• 系統將依您的班級自動鎖定本週輪值區域（公共區／責任區／班廁），16 班舞蹈班免輪值。</p>
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">當週評分通行碼 <span class="text-rose-500">*</span></label>
+              <input type="text" id="stu-passcode" required placeholder="測試通行碼：8888" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">您的年級 <span class="text-rose-500">*</span></label>
+                <select id="stu-grade" onchange="updateStudentNameSuggestions()" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                  <option value="1">高一（評高三）</option>
+                  <option value="2">高二（評高一）</option>
+                  <option value="3">高三（評高二）</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">您的班級 <span class="text-rose-500">*</span></label>
+                <select id="stu-class" onchange="updateStudentNameSuggestions()" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">股長職務</label>
+                <select id="stu-role-title" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                  <option value="服務股長">服務股長</option>
+                  <option value="惜福股長">惜福股長</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-sm font-semibold text-slate-700 mb-1">評分者姓名 <span class="text-rose-500">*</span></label>
+                <input type="text" id="stu-name" list="stu-name-list" required placeholder="請輸入或點選您的真實姓名" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:ring-2 focus:ring-teal-500 outline-none" />
+                <datalist id="stu-name-list"></datalist>
+              </div>
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white font-bold text-base shadow-sm transition">登入開始測試評分</button>
+          </form>
+
+          <!-- 1.2 師長評分登入表單 -->
+          <form id="form-login-teacher" onsubmit="submitLoginTeacher(event)" class="space-y-4 hidden">
+            <div class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-900">
+              <span>測試密碼：<strong class="font-mono">1234</strong></span>
+              <button type="button" onclick="quickFillTest('teacher')" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold">一鍵填入測試帳密</button>
+            </div>
+            <div class="bg-indigo-50/70 rounded-xl p-3.5 text-xs text-indigo-900 border border-indigo-100">
+              登入後可自由切換高一、高二、高三與三大掃區進行評分；若有扣分同樣需勾選細項並拍照存證。
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">選擇師長姓名 <span class="text-rose-500">*</span></label>
+              <select id="tea-name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                <option value="">載入名單中...</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">4 位數密碼 <span class="text-rose-500">*</span></label>
+              <input type="text" id="tea-password" required maxlength="12" placeholder="測試密碼：1234" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:ring-2 focus:ring-indigo-500 outline-none" />
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base shadow-sm transition">師長登入</button>
+          </form>
+
+          <!-- 1.3 導師查詢登入表單 -->
+          <form id="form-login-homeroom" onsubmit="submitLoginHomeroom(event)" class="space-y-4 hidden">
+            <div class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-900">
+              <span>測試代號/密碼：<strong class="font-mono">1001</strong>（查詢一1班）</span>
+              <button type="button" onclick="quickFillTest('homeroom')" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold">一鍵填入測試帳密</button>
+            </div>
+            <div class="bg-amber-50/70 rounded-xl p-3.5 text-xs text-amber-900 border border-amber-100">
+              請輸入您的 <strong>4 位數教師代號</strong> 查詢導師班級之每日整潔加減分、排名與現場扣分照片（預設密碼與代號相同）。
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">教師 4 位數代號 <span class="text-rose-500">*</span></label>
+              <input type="text" id="hr-code" required placeholder="例如：1001" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">查詢密碼 <span class="text-rose-500">*</span></label>
+              <input type="text" id="hr-password" required placeholder="預設與教師代號相同（1001）" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-base shadow-sm transition">進入班級整潔查詢</button>
+          </form>
+
+          <!-- 1.4 衛生組長後台登入表單 -->
+          <form id="form-login-admin" onsubmit="submitLoginAdmin(event)" class="space-y-4 hidden">
+            <div class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-900">
+              <span>測試管理密碼：<strong class="font-mono">admin123</strong></span>
+              <button type="button" onclick="quickFillTest('admin')" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold">一鍵填入測試帳密</button>
+            </div>
+            <div class="bg-slate-100 rounded-xl p-3.5 text-xs text-slate-700 border border-slate-200">
+              限學務處衛生組管理人員使用（測試模式下可安全操作儀表板、改分刪除、成績結算與行事曆設定）。
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">管理密碼 <span class="text-rose-500">*</span></label>
+              <input type="text" id="adm-password" required placeholder="測試管理密碼：admin123" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:ring-2 focus:ring-slate-700 outline-none" />
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-base shadow-sm transition">登入衛生組後台</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 評分員操作視圖 (學生與師長共用) ==================== -->
+    <section id="view-scorer" class="hidden space-y-4">
+      <!-- 頂部組長廣播 -->
+      <div id="scorer-broadcast-bar" class="bg-sky-50 border border-sky-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-sky-900 flex items-center gap-2 hidden">
+        <span>📢</span>
+        <span id="scorer-broadcast-text" class="font-medium"></span>
+      </div>
+
+      <!-- 任務狀態與進度總覽卡 -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div>
+            <span id="scorer-duty-badge" class="inline-block px-3 py-1 rounded-lg bg-teal-600 text-white font-bold text-sm"></span>
+            <p id="scorer-date-label" class="text-xs text-slate-500 mt-1"></p>
+          </div>
+          <div id="scorer-progress-summary" class="text-right">
+            <p class="text-sm font-bold text-slate-800" id="scorer-progress-text">今日進度：0 / 16 班</p>
+            <p class="text-xs text-rose-600 mt-0.5 max-w-md" id="scorer-missing-text"></p>
+          </div>
+        </div>
+
+        <!-- 師長專用：年級與區域切換器 -->
+        <div id="teacher-switcher-bar" class="hidden mt-3 pt-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">1. 切換受評年級</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="setTeacherTargetGrade(1)" id="tgrade-btn-1" class="py-2 rounded-lg text-xs font-bold border transition">高一 (<span id="tprog-1">0/16</span>)</button>
+              <button type="button" onclick="setTeacherTargetGrade(2)" id="tgrade-btn-2" class="py-2 rounded-lg text-xs font-bold border transition">高二 (<span id="tprog-2">0/16</span>)</button>
+              <button type="button" onclick="setTeacherTargetGrade(3)" id="tgrade-btn-3" class="py-2 rounded-lg text-xs font-bold border transition">高三 (<span id="tprog-3">0/16</span>)</button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">2. 切換評分區域</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="setTeacherTargetArea('公共區')" id="tarea-btn-公共區" class="py-2 rounded-lg text-xs font-bold border transition">公共區</button>
+              <button type="button" onclick="setTeacherTargetArea('責任區')" id="tarea-btn-責任區" class="py-2 rounded-lg text-xs font-bold border transition">責任區</button>
+              <button type="button" onclick="setTeacherTargetArea('班廁')" id="tarea-btn-班廁" class="py-2 rounded-lg text-xs font-bold border transition">班廁</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1~16 班快速點選網格 -->
+        <div class="mt-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-600">點選受評班級（綠底＝今日已評，橘點＝前一日有扣分）</span>
+          </div>
+          <div id="scorer-class-grid" class="grid grid-cols-4 sm:grid-cols-8 gap-2"></div>
+        </div>
+      </div>
+
+      <!-- 單班評分操作卡片 -->
+      <div id="scorer-form-card" class="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-slate-200 hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div>
+            <h2 id="selected-class-title" class="text-xl font-bold text-slate-900"></h2>
+            <p id="selected-class-meta" class="text-xs text-slate-500 mt-0.5"></p>
+          </div>
+          <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 cursor-pointer">
+            <input type="checkbox" id="chk-is-correction" class="rounded text-amber-600 w-4 h-4" />
+            <span>這是修正今日已送出紀錄</span>
+          </label>
+        </div>
+
+        <!-- 警示提示區：昨日已有扣分 / 同日重複師長評分 -->
+        <div id="prev-day-alert" class="hidden mt-3 bg-orange-50 border-l-4 border-orange-500 p-3 rounded-r-xl text-xs text-orange-950">
+          <p class="font-bold">⚠️ 昨日（前一個上課日）此區已有扣分紀錄：</p>
+          <p id="prev-day-alert-detail" class="mt-0.5"></p>
+        </div>
+        <div id="same-day-teacher-alert" class="hidden mt-3 bg-purple-50 border-l-4 border-purple-500 p-3 rounded-r-xl text-xs text-purple-950">
+          <p class="font-bold" id="same-day-teacher-alert-text"></p>
+        </div>
+
+        <!-- 加減分快速選擇器 (-1.0 ~ +1.0) -->
+        <div class="mt-4">
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-sm font-bold text-slate-800">今日加減分數（上限 ±1.0 分）</label>
+            <span id="current-score-display" class="text-lg font-extrabold px-3 py-0.5 rounded-lg bg-slate-100 text-slate-800">0.0</span>
+          </div>
+          <div class="grid grid-cols-7 sm:grid-cols-11 gap-1.5" id="score-buttons-grid"></div>
+        </div>
+
+        <!-- 扣分專用區：掃區連動選單 + 輔導登記單細項 + 多圖批次上傳 -->
+        <div id="deduction-detail-section" class="hidden mt-5 pt-5 border-t-2 border-dashed border-rose-200 space-y-4">
+          <div class="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-900 font-medium">
+            🚨 <strong>扣分規定：</strong>分數小於 0 時，必須選擇被扣分掃區位置、至少勾選一項缺失細項，並上傳至少一張現場照片（測試模式下照片僅暫存於本機瀏覽器預覽，不會傳入雲端硬碟）。
+          </div>
+
+          <!-- 1. 掃區具體地點下拉選單 -->
+          <div>
+            <label class="block text-sm font-bold text-slate-800 mb-1">被扣分掃區具體地點 <span class="text-rose-500">*</span></label>
+            <select id="deduct-location-select" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-rose-500 outline-none"></select>
+            <div id="deduct-toilet-room-wrap" class="hidden mt-2">
+              <input type="text" id="deduct-toilet-room" placeholder="請填寫具體廁所間數或位置編號（例如：第2間蹲式、洗手台右側）" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-rose-500 outline-none" />
+            </div>
+            <p id="deduct-boundary-note" class="hidden mt-1.5 text-xs text-amber-800 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200"></p>
+          </div>
+
+          <!-- 2. 扣分細項多選膠囊按鈕 -->
+          <div>
+            <label class="block text-sm font-bold text-slate-800 mb-2">勾選缺失細項（可複選）<span class="text-rose-500">*</span></label>
+            <div id="deduction-pills-container" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <!-- 3. 其他補充說明 -->
+          <div>
+            <label class="block text-sm font-bold text-slate-800 mb-1">其他補充說明（選填，勾選「其他」時必填）</label>
+            <input type="text" id="deduct-other-note" placeholder="請補充說明現場狀況..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:ring-2 focus:ring-rose-500 outline-none" />
+          </div>
+
+          <!-- 4. 批次多張照片上傳與壓縮預覽 -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-sm font-bold text-slate-800">現場佐證照片（可一次選取多張，自動壓縮）<span class="text-rose-500">*</span></label>
+              <span id="photo-count-badge" class="text-xs font-semibold text-slate-500">已選 0 張</span>
+            </div>
+            <label class="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-slate-300 hover:border-teal-500 rounded-xl bg-slate-50 hover:bg-teal-50/40 cursor-pointer transition">
+              <span class="text-2xl mb-1">📷</span>
+              <span class="text-xs font-semibold text-slate-700">點擊拍照或從相簿批次選取多張照片</span>
+              <input type="file" id="photo-file-input" accept="image/*" multiple onchange="handlePhotoFilesSelected(event)" class="hidden" />
+            </label>
+            <div id="photo-preview-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mt-3"></div>
+          </div>
+        </div>
+
+        <!-- 送出按鈕與背景上傳佇列狀態 -->
+        <div class="mt-6 pt-4 border-t border-slate-100">
+          <div id="upload-queue-banner" class="hidden mb-3 bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-xs text-indigo-900 flex items-center justify-between">
+            <span id="upload-queue-status" class="font-semibold">正在模擬照片上傳...</span>
+            <span class="animate-pulse font-bold">沙盒模擬中</span>
+          </div>
+          <button type="button" id="btn-submit-score" onclick="submitCurrentClassScore()" class="w-full py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-base shadow-md transition">送出本班今日評分（測試暫存）</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 導師查詢端視圖 ==================== -->
+    <section id="view-homeroom" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="hr-class-heading" class="text-xl font-bold text-slate-900">導師查詢專區</h2>
+          <p id="hr-teacher-sub" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="hr-week-select" onchange="loadHomeroomDashboard()" class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold bg-white"></select>
+          <button type="button" onclick="openChangePasswordModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">修改密碼</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+          <p class="text-xs font-bold text-slate-500">本週目前總分（基本分 80.0）</p>
+          <div class="flex items-baseline gap-3 mt-1">
+            <span id="hr-stat-total" class="text-3xl font-extrabold text-teal-700">80.0</span>
+            <span id="hr-stat-rank" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">第 - 名</span>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+          <p class="text-xs font-bold text-slate-500">各區加減分明細</p>
+          <div id="hr-stat-breakdown" class="grid grid-cols-4 gap-1 text-center mt-2 text-xs"></div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+          <p class="text-xs font-bold text-slate-500">本週輔導通知件數</p>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="hr-stat-slips" class="text-3xl font-extrabold text-rose-600">0</span>
+            <span class="text-xs text-slate-500">件（含現場照片存證）</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <h3 class="text-base font-bold text-slate-800 px-1">本週每日評分與輔導單明細（點擊照片可放大）</h3>
+        <div id="hr-timeline-list" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 衛生組長管理後台視圖 ==================== -->
+    <section id="view-admin" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl p-2 shadow-sm border border-slate-200 flex overflow-x-auto no-scrollbar gap-1.5 text-xs sm:text-sm font-bold">
+        <button type="button" onclick="switchAdminTab('dashboard')" id="atab-dashboard" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white whitespace-nowrap">📊 儀表板與照片牆</button>
+        <button type="button" onclick="switchAdminTab('summary')" id="atab-summary" class="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 whitespace-nowrap">🏆 成績總表與匯出</button>
+        <button type="button" onclick="switchAdminTab('backfill')" id="atab-backfill" class="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 whitespace-nowrap">🖨️ 補登與 A4 列印</button>
+        <button type="button" onclick="switchAdminTab('calendar')" id="atab-calendar" class="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 whitespace-nowrap">📅 活動行事曆停評</button>
+        <button type="button" onclick="switchAdminTab('settings')" id="atab-settings" class="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 whitespace-nowrap">⚙️ 系統與名單設定</button>
+      </div>
+
+      <!-- 4.1 儀表板與照片牆 -->
+      <div id="admin-pane-dashboard" class="space-y-4">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <label class="text-sm font-bold text-slate-700">檢視週次：</label>
+            <select id="adm-dash-week" onchange="loadAdminDashboard()" class="rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold bg-white"></select>
+          </div>
+          <span class="px-3.5 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">🧪 沙盒模式（未連結正式 Google 試算表）</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+            <p class="text-xs text-slate-500 font-semibold">本週扣分件數</p>
+            <p id="adm-kpi-deduct" class="text-2xl font-extrabold text-rose-600 mt-1">0</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+            <p class="text-xs text-slate-500 font-semibold">被扣分班級數</p>
+            <p id="adm-kpi-classes" class="text-2xl font-extrabold text-slate-800 mt-1">0</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+            <p class="text-xs text-slate-500 font-semibold">累積 2 日以上扣分</p>
+            <p id="adm-kpi-consec" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+            <p class="text-xs text-slate-500 font-semibold">重複師長評分警示</p>
+            <p id="adm-kpi-dup" class="text-2xl font-extrabold text-purple-600 mt-1">0</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+            <h3 class="text-sm font-bold text-slate-800 mb-2">⚠️ 連續／多日扣分預警 & 重複評分提醒</h3>
+            <div id="adm-alerts-box" class="text-xs space-y-2 text-slate-600">載入中...</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+            <h3 class="text-sm font-bold text-slate-800 mb-2">📊 本週常見扣分細項 Top 10</h3>
+            <div id="adm-top-items-box" class="text-xs space-y-1.5 text-slate-600">載入中...</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-base font-bold text-slate-800">全校評分明細與現場照片牆</h3>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="adm-filter-grade" onchange="renderAdminRecordsList()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white">
+                <option value="all">全部年級</option>
+                <option value="1">高一</option>
+                <option value="2">高二</option>
+                <option value="3">高三</option>
+              </select>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-800 font-semibold cursor-pointer">
+                <input type="checkbox" id="adm-filter-deduct-only" onchange="renderAdminRecordsList()" checked />
+                <span>僅看扣分紀錄</span>
+              </label>
+            </div>
+          </div>
+          <div id="adm-records-list" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <!-- 4.2 成績總表與匯出 -->
+      <div id="admin-pane-summary" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="adm-sum-week" onchange="loadAdminWeeklySummary()" class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold bg-white"></select>
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
+              <button type="button" onclick="switchSummaryGrade(1)" id="sum-gbtn-1" class="px-3.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs">高一</button>
+              <button type="button" onclick="switchSummaryGrade(2)" id="sum-gbtn-2" class="px-3.5 py-1.5 rounded-lg text-slate-600">高二</button>
+              <button type="button" onclick="switchSummaryGrade(3)" id="sum-gbtn-3" class="px-3.5 py-1.5 rounded-lg text-slate-600">高三</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="saveCurrentGradeAdjustments()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold shadow-xs">💾 儲存本頁調整（暫存）</button>
+            <button type="button" onclick="downloadWeeklyExcel()" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-xs">📥 匯出 CSV 成績總表</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm text-center border-collapse">
+            <thead>
+              <tr class="bg-slate-800 text-white">
+                <th class="py-2.5 px-2 whitespace-nowrap">班別</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">公共區</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">責任區</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">班廁</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">師長</th>
+                <th class="py-2.5 px-2 whitespace-nowrap bg-slate-700">回收</th>
+                <th class="py-2.5 px-2 whitespace-nowrap bg-slate-700">一般垃圾</th>
+                <th class="py-2.5 px-2 whitespace-nowrap bg-slate-700">其他</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">加減小計</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">基本分</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">得分</th>
+                <th class="py-2.5 px-2 whitespace-nowrap">名次</th>
+                <th class="py-2.5 px-3 whitespace-nowrap bg-slate-700 min-w-[140px]">備註</th>
+              </tr>
+            </thead>
+            <tbody id="adm-summary-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 4.3 管理者補登與 A4 列印 -->
+      <div id="admin-pane-backfill" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+          <h3 class="text-base font-bold text-slate-900">✍️ 衛生組長補登評分（測試暫存）</h3>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">評分日期</label>
+              <input type="date" id="bf-date" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">歸屬成績週次</label>
+              <select id="bf-week" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">受評班級</label>
+              <select id="bf-class" onchange="updateBackfillLocationOptions()" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">評分區域</label>
+              <select id="bf-area" onchange="updateBackfillLocationOptions()" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                <option value="公共區">公共區</option>
+                <option value="責任區">責任區</option>
+                <option value="班廁">班廁</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">加減分數（-1.0 ~ +1.0）</label>
+            <input type="number" id="bf-score" step="0.1" min="-1" max="1" value="0" onchange="toggleBackfillDeductionBox()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div id="bf-deduct-box" class="hidden space-y-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200">
+            <div>
+              <label class="block text-xs font-bold text-rose-900 mb-1">掃區地點</label>
+              <select id="bf-location" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-rose-900 mb-1">扣分細項（可複選）</label>
+              <div id="bf-pills" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-rose-900 mb-1">上傳佐證照片（扣分必填）</label>
+              <input type="file" id="bf-photos" accept="image/*" multiple class="text-xs" />
+            </div>
+          </div>
+          <button type="button" onclick="submitAdminBackfill()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm">送出管理者補登紀錄</button>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+          <h3 class="text-base font-bold text-slate-900">🖨️ 列印 A4 整週整潔評分表</h3>
+          <p class="text-xs text-slate-500">1:1 還原紙本評分單格式（含週一至週五加減分、開輔導單打勾、加總與評分說明）。</p>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">列印週次</label>
+              <select id="pr-week" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">受評年級</label>
+              <select id="pr-grade" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                <option value="1">一年級</option>
+                <option value="2">二年級</option>
+                <option value="3">三年級</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">評分種類</label>
+              <select id="pr-area" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                <option value="公共區">公共區</option>
+                <option value="責任區">責任區</option>
+                <option value="班廁">班廁</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">評分者類別</label>
+              <select id="pr-scorer-type" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                <option value="學生">學生股長評分</option>
+                <option value="師長">師長評分</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" onclick="generateAndPrintSheet()" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">載入資料並開啟 A4 列印</button>
+        </div>
+      </div>
+
+      <!-- 4.4 活動行事曆停評 -->
+      <div id="admin-pane-calendar" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <h3 class="text-base font-bold text-slate-900">📅 新增／編輯特殊活動與停評設定（測試暫存）</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">活動名稱</label>
+              <input type="text" id="cal-name" placeholder="例如：高二複習考、第一次段考" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">開始日期</label>
+              <input type="date" id="cal-start" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">結束日期</label>
+              <input type="date" id="cal-end" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+            <label class="flex items-center gap-2 font-bold text-rose-700 text-sm cursor-pointer">
+              <input type="checkbox" id="cal-all-stop" class="w-4 h-4 rounded text-rose-600" />
+              <span>全校停止整潔評分（段考、校慶、大掃除日勾選此項）</span>
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <div class="bg-white p-2.5 rounded-lg border border-slate-200">
+                <p class="font-bold text-slate-800 mb-1">高一獨立設定</p>
+                <label class="flex items-center gap-1.5"><input type="checkbox" id="cal-g1a" /> A：高一不出去評高三</label>
+                <label class="flex items-center gap-1.5 mt-1"><input type="checkbox" id="cal-g1b" /> B：高一不受高二評分</label>
+              </div>
+              <div class="bg-white p-2.5 rounded-lg border border-slate-200">
+                <p class="font-bold text-slate-800 mb-1">高二獨立設定</p>
+                <label class="flex items-center gap-1.5"><input type="checkbox" id="cal-g2a" /> A：高二不出去評高一</label>
+                <label class="flex items-center gap-1.5 mt-1"><input type="checkbox" id="cal-g2b" /> B：高二不受高三評分</label>
+              </div>
+              <div class="bg-white p-2.5 rounded-lg border border-slate-200">
+                <p class="font-bold text-slate-800 mb-1">高三獨立設定</p>
+                <label class="flex items-center gap-1.5"><input type="checkbox" id="cal-g3a" /> A：高三不出去評高二</label>
+                <label class="flex items-center gap-1.5 mt-1"><input type="checkbox" id="cal-g3b" /> B：高三不受高一評分</label>
+              </div>
+            </div>
+          </div>
+          <button type="button" onclick="saveCalendarEvent()" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">儲存活動設定</button>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">已登記之活動停評清單</h3>
+          <div id="cal-events-list" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- 4.5 系統與名單設定 -->
+      <div id="admin-pane-settings" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+          <h3 class="text-base font-bold text-slate-900">⚙️ 週次、輪值與密碼設定（測試暫存）</h3>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">學年度</label>
+              <input type="text" id="set-year" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">學期 (1 或 2)</label>
+              <input type="text" id="set-sem" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">目前成績週次</label>
+              <input type="number" id="set-cur-week" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">套用輪值表第幾週</label>
+              <input type="number" id="set-rot-week" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">組長廣播／今日檢查重點</label>
+            <textarea id="set-broadcast" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">變更當週評分通行碼（留空不改）</label>
+              <input type="text" id="set-new-passcode" placeholder="輸入新通行碼" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">變更組長管理密碼（留空不改）</label>
+              <input type="password" id="set-new-admin-pw" placeholder="輸入新管理密碼" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+          </div>
+          <button type="button" onclick="saveSystemSettings()" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">儲存系統設定</button>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 mb-2">👩‍🏫 師長評分人員管理</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs mb-2">
+              <input type="text" id="ts-new-name" placeholder="師長姓名" class="rounded-lg border border-slate-300 px-2.5 py-2" />
+              <select id="ts-new-title-sel" onchange="toggleCustomTitle()" class="rounded-lg border border-slate-300 px-2.5 py-2 bg-white">
+                <option value="主任">主任</option>
+                <option value="組長">組長</option>
+                <option value="實習老師">實習老師</option>
+                <option value="其他">其他 (自訂)</option>
+              </select>
+              <input type="text" id="ts-new-title-custom" placeholder="請輸入自訂職稱" class="hidden rounded-lg border border-slate-300 px-2.5 py-2" />
+              <input type="text" id="ts-new-pin" placeholder="4位數密碼" class="rounded-lg border border-slate-300 px-2.5 py-2" />
+            </div>
+            <button type="button" onclick="saveTeacherScorerUser()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold shadow-sm hover:bg-indigo-700 transition">新增／更新師長帳號</button>
+            <div id="ts-list-box" class="mt-3 space-y-2 text-sm"></div>
+          </div>
+
+          <hr class="border-slate-200" />
+
+          <div>
+            <h3 class="text-base font-bold text-slate-900 mb-1">🏫 導師名單批次匯入（測試暫存）</h3>
+            <p class="text-xs text-slate-500 mb-2">每行一筆，格式：<code>教師代號,導師姓名,班級代號</code>（例如：<code>1001,王小明,101</code>），預設密碼自動設為代號。</p>
+            <textarea id="hr-batch-textarea" rows="4" placeholder="1001,王小明,101&#10;1002,李大華,102" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-mono"></textarea>
+            <div class="flex items-center justify-between gap-2 mt-2">
+              <button type="button" onclick="batchImportHomeroomUsers()" class="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold">批次覆蓋匯入導師名單</button>
+              <div class="flex items-center gap-1">
+                <input type="text" id="hr-reset-code" placeholder="教師代號" class="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                <button type="button" onclick="resetSingleHomeroomPw()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">重設密碼</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 導師修改密碼 Modal -->
+  <div id="modal-change-pw" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
+      <h3 class="text-base font-bold text-slate-900">修改導師查詢密碼</h3>
+      <input type="password" id="hr-new-pw-input" placeholder="請輸入新密碼（至少 4 碼）" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeChangePasswordModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">取消</button>
+        <button type="button" onclick="submitHomeroomNewPassword()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">確認修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- A4 列印隱藏容器 -->
+  <div id="print-area" class="hidden"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 沙盒測試記憶體資料庫 (不連接任何正式後端，重整頁面即還原)
+    // =========================================================================
+    const TODAY_STR = new Date().toISOString().slice(0, 10);
+
+    // 內建 SVG 模擬現場扣分照片
+    const SAMPLE_PHOTO_SVG_1 = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+        <rect width="600" height="400" fill="#e2e8f0"/>
+        <rect x="40" y="40" width="520" height="320" rx="16" fill="#cbd5e1" stroke="#94a3b8" stroke-width="4"/>
+        <circle cx="300" cy="170" r="45" fill="#f43f5e" opacity="0.2"/>
+        <text x="300" y="180" font-family="sans-serif" font-size="36" text-anchor="middle" fill="#e11d48">📷</text>
+        <text x="300" y="240" font-family="sans-serif" font-size="22" font-weight="bold" text-anchor="middle" fill="#1e293b">測試用現場佐證照片 (外掃區落葉)</text>
+        <text x="300" y="275" font-family="sans-serif" font-size="15" text-anchor="middle" fill="#475569">沙盒模擬存證圖・不會上傳至雲端硬碟</text>
+      </svg>
+    `);
+
+    const SAMPLE_PHOTO_SVG_2 = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+        <rect width="600" height="400" fill="#fef2f2"/>
+        <rect x="40" y="40" width="520" height="320" rx="16" fill="#fee2e2" stroke="#fca5a5" stroke-width="4"/>
+        <text x="300" y="180" font-family="sans-serif" font-size="36" text-anchor="middle" fill="#dc2626">🚽</text>
+        <text x="300" y="240" font-family="sans-serif" font-size="22" font-weight="bold" text-anchor="middle" fill="#7f1d1d">測試用現場佐證照片 (洗手台水漬)</text>
+        <text x="300" y="275" font-family="sans-serif" font-size="15" text-anchor="middle" fill="#991b1b">沙盒模擬存證圖・點擊可檢視燈箱效果</text>
+      </svg>
+    `);
+
+    const CLASS_TOILET_MAP = {
+      "101": "教學大樓東側四樓女廁*3", "102": "教學大樓東側三樓女廁*5", "103": "教學大樓西側四樓女廁*5", "104": "教學大樓東側三樓女廁*5",
+      "105": "教學大樓西側三樓女廁*4;無障礙*1", "106": "教學大樓西側三樓女廁*6", "107": "教學大樓西側三樓女廁*6", "108": "教學大樓東側四樓女廁*4",
+      "109": "教學大樓東側四樓女廁*5", "110": "教學大樓西側四樓女廁*5", "111": "教學大樓西側四樓女廁*3", "112": "教學大樓西側四樓女廁*5;教學大樓西側五樓男廁*2(全)",
+      "113": "教學大樓西側三樓女廁*5;男廁*1(全)", "114": "教學大樓西側五樓女廁*5", "115": "教學大樓西側五樓女廁*5;男廁*1(全)", "116": "藝能館三樓男/女/無障礙廁所",
+      "201": "行政大樓東側二樓女廁*3;男廁*1;無障礙廁所*1(全)", "202": "行政大樓東側一樓女廁*3;男廁*1;無障礙廁所*1(全)", "203": "教學大樓西側一樓女廁*6",
+      "204": "教學大樓東側一樓女廁*4;教學大樓西側一樓女廁*2;教學大樓西側一樓無障礙*1", "205": "教學大樓西側一樓女廁*7", "206": "行政大樓西側二樓女廁*3;男廁*1;無障礙*1",
+      "207": "教學大樓西側一樓女廁*3;男廁*1;教學大樓西側二樓女廁*3", "208": "教學大樓東側一樓女廁*5;男廁*1(全)", "209": "教學大樓西側二樓女廁*6",
+      "210": "教學大樓西側二樓女廁*4", "211": "教學大樓西側二樓女廁*7", "212": "教學大樓西側二樓女廁*7", "213": "教學大樓西側一樓女廁*4;教學大樓西側二樓女廁*2;無障礙*1",
+      "214": "教學大樓西側二樓女廁*7", "215": "教學大樓西側四樓女廁*4", "216": "藝能館四樓男/女/無障礙廁所",
+      "301": "行政大樓東側五樓女廁*3;男廁*1;無障礙廁所*1", "302": "行政大樓東側四樓女廁*4", "303": "行政大樓東側四樓女廁*3", "304": "行政大樓東側四樓女廁*3",
+      "305": "行政大樓西側四樓女廁*4;總務處一樓女廁*2;一樓男廁*1", "306": "行政大樓東側四樓女廁*3", "307": "行政大樓東側四樓女廁*3", "308": "行政大樓西側五樓女廁*3;男廁*1;無障礙*1",
+      "309": "行政大樓東側三樓女廁*4", "310": "行政大樓東側三樓女廁*3", "311": "行政大樓西側三樓女廁*5;總務處三樓女廁*2", "312": "行政大樓西側三樓女廁*3;總務處三樓男廁*2",
+      "313": "行政大樓西側三樓女廁*4", "314": "行政大樓西側三樓女廁*3", "315": "總務處二樓女廁*2;二樓男廁*2", "316": "藝能館二樓男/女/無障礙廁所"
+    };
+
+    const TOILET_DEDUCTION_ITEMS = [
+      "廁所馬桶槽/便池未刷洗", "小便斗上方平台有灰塵垃圾", "廁所地面有垃圾髒污未清掃",
+      "廁所垃圾超過 1/2 未清理", "廁所垃圾桶未放置垃圾袋", "洗手台(包含水槽體、濾網)未清洗/有污垢",
+      "洗手台上方物品放置紊亂/未清理", "鏡面未擦拭/有明顯水痕/髒污", "廁所工具間清掃用具雜亂",
+      "廁所工具間內囤積垃圾", "其他（請於備註或廁所編號欄補充說明）"
+    ];
+
+    const DEDUCTION_ITEM_MAP = {
+      '公共區': [
+        { name: '地面有落葉、紙屑或垃圾未清掃' },
+        { name: '水溝蓋上有積葉、垃圾或堵塞' },
+        { name: '樓梯扶手、窗台或平台積灰塵' },
+        { name: '花圃雜草或盆栽內有垃圾' },
+        { name: '其他（請於補充說明欄填寫）' }
+      ],
+      '責任區': [
+        { name: '教室地面有垃圾紙屑未掃' },
+        { name: '黑板溝槽未清理、板擦未拍淨' },
+        { name: '窗戶玻璃髒污或窗溝有積塵垃圾' },
+        { name: '走廊掃具擺放凌亂未整齊掛好' },
+        { name: '資源回收未分類或垃圾桶滿溢' },
+        { name: '洗手台濾網有菜渣毛髮或水漬' },
+        { name: '其他（請於補充說明欄填寫）' }
+      ],
+      '班廁': TOILET_DEDUCTION_ITEMS.map(n => ({ name: n }))
+    };
+
+    // 生成全校 48 班預設掃除地點對照
+    const CLEANING_AREAS = {};
+    const gNames = { 1: '一', 2: '二', 3: '三' };
+    [1, 2, 3].forEach(g => {
+      for (let c = 1; c <= 16; c++) {
+        const cid = String(g * 100 + c);
+        CLEANING_AREAS[cid] = {
+          displayName: `${gNames[g]}${c}`,
+          locationTag: g === 1 ? '教學大樓三～五樓' : (g === 2 ? '教學大樓一～二樓' : '行政大樓三～五樓'),
+          boundaryNote: c === 16 ? '舞蹈班免輪值外掃，僅評教室與班廁。' : '走廊轉角以柱子中心線為界。',
+          publicLocations: [`${gNames[g]}${c} 負責之庭園步道區`, `${gNames[g]}${c} 負責之樓梯間（含扶手）`, `${gNames[g]}${c} 負責之排水溝段`],
+          sinkLocations: [`${gNames[g]}${c} 鄰近走廊飲水機及洗手台`],
+          toiletLocations: [CLASS_TOILET_MAP[cid] || '本班負責廁所']
+        };
+      }
+    });
+
+    // 記憶體沙盒資料庫
+    const MOCK_DB = {
+      academicYear: '115',
+      semester: '1',
+      currentWeek: 14,
+      rotationWeek: 14,
+      passcode: '8888',
+      adminPassword: 'admin123',
+      broadcastText: '【測試環境公告】本週加強檢查「洗手台濾網」與「樓梯轉角落葉」，有扣分請務必拍照存證！',
+      weekDates: [
+        { week: 13, displayRange: '11/23 ~ 11/27' },
+        { week: 14, displayRange: '11/30 ~ 12/04' },
+        { week: 15, displayRange: '12/07 ~ 12/11' }
+      ],
+      teacherScorers: [
+        { name: '張義杰', title: '衛生組長', password: '1234' },
+        { name: '林主任', title: '學務主任', password: '1234' },
+        { name: '陳老師', title: '實習老師', password: '1234' }
+      ],
+      homeroomUsers: [
+        { teacherCode: '1001', teacherName: '王小明', classId: '101', password: '1001' },
+        { teacherCode: '1002', teacherName: '李大華', classId: '102', password: '1002' },
+        { teacherCode: '2001', teacherName: '陳美玲', classId: '201', password: '2001' },
+        { teacherCode: '3001', teacherName: '林志豪', classId: '301', password: '3001' }
+      ],
+      studentScorerMap: {
+        '101': ['陳佳穎', '林宥蓁'],
+        '201': ['黃品妍', '吳思妤'],
+        '301': ['張芸瑄', '蔡依潔']
+      },
+      calendarEvents: [
+        {
+          eventId: 'EV_TEST_1',
+          eventName: '高三模擬考（測試停評範例）',
+          startDate: '2026-12-10',
+          endDate: '2026-12-11',
+          enabled: true,
+          allSchoolStop: false,
+          g1A: true, g1B: false,
+          g2A: false, g2B: true,
+          g3A: true, g3B: true
+        }
+      ],
+      // 預置數筆擬真測試評分紀錄 (包含101班多日扣分，方便測試導師端與後台預警)
+      records: [
+        {
+          recordId: 'REC_MOCK_1',
+          term: '115-1',
+          week: 14,
+          dateStr: '2026-12-01',
+          dayOfWeek: 2,
+          grade: 1,
+          classId: '101',
+          classDisplay: '一1',
+          area: '公共區',
+          scoreTenth: -3,
+          scoreDisplay: '-0.3',
+          scorerRole: '學生',
+          scorerCode: '201',
+          scorerName: '黃品妍',
+          scorerLabel: '二1 黃品妍 (服務股長)',
+          specificLocation: '一1 負責之庭園步道區',
+          deductionItems: '地面有落葉、紙屑或垃圾未清掃',
+          otherNote: '樹下角落有積葉未掃',
+          status: '有效',
+          photos: [{ fileId: 'mock1', url: SAMPLE_PHOTO_SVG_1 }]
+        },
+        {
+          recordId: 'REC_MOCK_2',
+          term: '115-1',
+          week: 14,
+          dateStr: '2026-12-02',
+          dayOfWeek: 3,
+          grade: 1,
+          classId: '101',
+          classDisplay: '一1',
+          area: '班廁',
+          scoreTenth: -2,
+          scoreDisplay: '-0.2',
+          scorerRole: '學生',
+          scorerCode: '203',
+          scorerName: '周子晴',
+          scorerLabel: '二3 周子晴 (惜福股長)',
+          specificLocation: '教學大樓東側四樓女廁*3 [廁所編號：第2間洗手台]',
+          deductionItems: '洗手台(包含水槽體、濾網)未清洗/有污垢',
+          otherNote: '',
+          status: '有效',
+          photos: [{ fileId: 'mock2', url: SAMPLE_PHOTO_SVG_2 }]
+        },
+        {
+          recordId: 'REC_MOCK_3',
+          term: '115-1',
+          week: 14,
+          dateStr: '2026-12-03',
+          dayOfWeek: 4,
+          grade: 1,
+          classId: '101',
+          classDisplay: '一1',
+          area: '責任區',
+          scoreTenth: 2,
+          scoreDisplay: '0.2',
+          scorerRole: '師長',
+          scorerCode: '師長',
+          scorerName: '張義杰',
+          scorerLabel: '師長：張義杰',
+          specificLocation: '',
+          deductionItems: '',
+          otherNote: '教室窗溝擦拭非常乾淨，給予加分鼓勵',
+          status: '有效',
+          photos: []
+        },
+        {
+          recordId: 'REC_MOCK_4',
+          term: '115-1',
+          week: 14,
+          dateStr: '2026-12-03',
+          dayOfWeek: 4,
+          grade: 2,
+          classId: '205',
+          classDisplay: '二5',
+          area: '責任區',
+          scoreTenth: -4,
+          scoreDisplay: '-0.4',
+          scorerRole: '學生',
+          scorerCode: '305',
+          scorerName: '許雅筑',
+          scorerLabel: '三5 許雅筑 (服務股長)',
+          specificLocation: '垃圾與資源回收區',
+          deductionItems: '資源回收未分類或垃圾桶滿溢',
+          otherNote: '寶特瓶未壓扁且混入一般垃圾',
+          status: '有效',
+          photos: [{ fileId: 'mock3', url: SAMPLE_PHOTO_SVG_1 }]
+        }
+      ],
+      // 成績總表額外手動調整項
+      adjustments: {
+        '115-1_14_102': { recycleTenth: 3, trashTenth: 2, otherTenth: 0, remark: '資源回收表現優良' }
+      }
+    };
+
+    const APP_STATE = {
+      publicInit: null,
+      token: null,
+      user: null,
+      scorerContext: null,
+      selectedTargetGrade: 1,
+      selectedTargetArea: '公共區',
+      selectedClassNum: null,
+      selectedScoreTenth: 0,
+      selectedDeductionItems: [],
+      pendingPhotos: [],
+      uploadQueue: [],
+      isUploadingQueue: false,
+      adminDashboardData: null,
+      adminSummaryData: null,
+      adminSummaryGrade: 1
+    };
+
+    // =========================================================================
+    // 2. 沙盒模擬 API 路由器 (完全本地記憶體運算，不連外部網路)
+    // =========================================================================
+    async function callApi(action, payload = {}, silent = false) {
+      if (!silent) showLoader('測試環境處理中...');
+      await new Promise(r => setTimeout(r, 150)); // 模擬極短網路延遲
+      try {
+        return handleMockApi(action, payload);
+      } finally {
+        if (!silent) hideLoader();
+      }
+    }
+
+    function handleMockApi(action, payload) {
+      const term = `${MOCK_DB.academicYear}-${MOCK_DB.semester}`;
+
+      if (action === 'getPublicInit') {
+        const curW = MOCK_DB.weekDates.find(w => w.week === MOCK_DB.currentWeek);
+        return {
+          ok: true,
+          academicYear: MOCK_DB.academicYear,
+          semester: MOCK_DB.semester,
+          currentWeek: MOCK_DB.currentWeek,
+          rotationWeek: MOCK_DB.rotationWeek,
+          todayStr: TODAY_STR,
+          currentWeekDateRange: curW ? curW.displayRange : TODAY_STR,
+          broadcastText: MOCK_DB.broadcastText,
+          suspension: { hasEvent: false },
+          teacherScorers: MOCK_DB.teacherScorers.map(t => ({ name: t.name, title: t.title })),
+          weekDates: MOCK_DB.weekDates,
+          studentScorerMap: MOCK_DB.studentScorerMap
+        };
+      }
+
+      if (action === 'loginStudent') {
+        if (String(payload.passcode).trim() !== MOCK_DB.passcode) {
+          throw new Error(`測試通行碼錯誤（請輸入 ${MOCK_DB.passcode}）`);
+        }
+        const g = Number(payload.grade);
+        const c = Number(payload.classNum);
+        // 跨年級互評規則：高一評高三、高二評高一、高三評高二
+        const targetGrade = g === 1 ? 3 : (g === 2 ? 1 : 2);
+        const areas = ['公共區', '責任區', '班廁'];
+        const targetArea = areas[(c + MOCK_DB.rotationWeek) % 3];
+        return {
+          ok: true,
+          token: 'SANDBOX_TOKEN_STU',
+          user: {
+            role: 'student',
+            scorerGrade: g,
+            scorerClassNum: c,
+            scorerClassCode: `${gNames[g]}${c}`,
+            roleTitle: payload.roleTitle,
+            scorerName: payload.name.trim(),
+            targetGrade,
+            targetArea
+          }
+        };
+      }
+
+      if (action === 'loginTeacherScorer') {
+        const found = MOCK_DB.teacherScorers.find(t => t.name === payload.name);
+        if (!found) throw new Error('請選擇師長姓名');
+        if (String(payload.password).trim() !== found.password) {
+          throw new Error(`密碼錯誤（測試密碼為 ${found.password}）`);
+        }
+        return {
+          ok: true,
+          token: 'SANDBOX_TOKEN_TEA',
+          user: { role: 'teacher_scorer', scorerName: found.name, title: found.title }
+        };
+      }
+
+      if (action === 'loginHomeroom') {
+        const found = MOCK_DB.homeroomUsers.find(h => h.teacherCode === String(payload.teacherCode).trim());
+        if (!found) throw new Error('找不到此教師代號（測試可用 1001、1002、2001、3001）');
+        if (String(payload.password).trim() !== found.password) {
+          throw new Error(`密碼錯誤（預設與教師代號相同：${found.teacherCode}）`);
+        }
+        return {
+          ok: true,
+          token: 'SANDBOX_TOKEN_HR',
+          user: {
+            role: 'homeroom',
+            teacherCode: found.teacherCode,
+            teacherName: found.teacherName,
+            classId: found.classId
+          }
+        };
+      }
+
+      if (action === 'loginAdmin') {
+        if (String(payload.password).trim() !== MOCK_DB.adminPassword) {
+          throw new Error(`管理密碼錯誤（測試密碼為 ${MOCK_DB.adminPassword}）`);
+        }
+        return {
+          ok: true,
+          token: 'SANDBOX_TOKEN_ADM',
+          user: { role: 'admin' }
+        };
+      }
+
+      if (action === 'getScorerContext') {
+        const todayStudentProgress = {};
+        const todayTeacherProgress = { '1': {}, '2': {}, '3': {} };
+        const previousDayDeducted = {};
+
+        MOCK_DB.records.filter(r => r.status === '有效').forEach(r => {
+          const slotKey = `${r.classId}_${r.area}`;
+          if (r.dateStr === TODAY_STR) {
+            if (r.scorerRole === '學生') {
+              todayStudentProgress[slotKey] = { scoreTenth: r.scoreTenth, scorerName: r.scorerName };
+            } else {
+              todayTeacherProgress[String(r.grade)][slotKey] = { scoreTenth: r.scoreTenth, scorerName: r.scorerName };
+            }
+          } else if (r.scoreTenth < 0) {
+            previousDayDeducted[slotKey] = {
+              date: r.dateStr,
+              scoreTenth: r.scoreTenth,
+              location: r.specificLocation,
+              items: r.deductionItems
+            };
+          }
+        });
+
+        return {
+          ok: true,
+          todayStr: TODAY_STR,
+          cleaningAreas: CLEANING_AREAS,
+          deductionItems: DEDUCTION_ITEM_MAP,
+          todayStudentProgress,
+          todayTeacherProgress,
+          previousDayDeducted
+        };
+      }
+
+      if (action === 'submitScore' || action === 'adminBackfillScore') {
+        const u = APP_STATE.user;
+        const clsId = String(payload.classId);
+        const grade = Number(clsId.charAt(0));
+        const cNum = Number(clsId.slice(1));
+        const dateStr = payload.dateStr || TODAY_STR;
+        const week = payload.week || MOCK_DB.currentWeek;
+        const scoreTenth = Number(payload.scoreTenth);
+
+        // 若勾選修正，將同日同區舊紀錄標記為已覆蓋
+        if (payload.isCorrection) {
+          MOCK_DB.records.forEach(r => {
+            if (r.dateStr === dateStr && r.classId === clsId && r.area === payload.area && r.status === '有效') {
+              if (u.role === 'admin' || (u.role === 'student' && r.scorerRole === '學生') || (u.role === 'teacher_scorer' && r.scorerRole === '師長')) {
+                r.status = '已修正覆蓋';
+              }
+            }
+          });
+        }
+
+        const recordId = 'REC_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const scorerRole = u.role === 'student' ? '學生' : (u.role === 'teacher_scorer' ? '師長' : '衛生組');
+        const scorerCode = u.role === 'student' ? String(u.scorerGrade * 100 + u.scorerClassNum) : scorerRole;
+        const scorerName = u.scorerName || '衛生組長';
+        const scorerLabel = u.role === 'student'
+          ? `${u.scorerClassCode} ${scorerName} (${u.roleTitle})`
+          : `${scorerRole}：${scorerName}`;
+
+        MOCK_DB.records.unshift({
+          recordId,
+          term,
+          week,
+          dateStr,
+          dayOfWeek: new Date(dateStr).getDay() || 5,
+          grade,
+          classId: clsId,
+          classDisplay: `${gNames[grade]}${cNum}`,
+          area: payload.area,
+          scoreTenth,
+          scoreDisplay: (scoreTenth / 10).toFixed(1),
+          scorerRole,
+          scorerCode,
+          scorerName,
+          scorerLabel,
+          specificLocation: payload.specificLocation || '',
+          deductionItems: (payload.deductionItems || []).join('、'),
+          otherNote: payload.otherNote || '',
+          status: '有效',
+          photos: []
+        });
+
+        return { ok: true, recordId, dateStr };
+      }
+
+      if (action === 'uploadPhoto') {
+        const rec = MOCK_DB.records.find(r => r.recordId === payload.recordId);
+        if (rec && payload.base64Data) {
+          rec.photos.push({
+            fileId: 'SANDBOX_IMG_' + Date.now() + '_' + payload.seq,
+            url: payload.base64Data
+          });
+        }
+        return { ok: true };
+      }
+
+      if (action === 'getHomeroomData') {
+        const u = APP_STATE.user;
+        const week = Number(payload.week);
+        const clsId = u.classId;
+        const grade = Number(clsId.charAt(0));
+        const cNum = Number(clsId.slice(1));
+
+        const timeline = MOCK_DB.records
+          .filter(r => r.status === '有效' && r.week === week && r.classId === clsId)
+          .sort((a, b) => b.dateStr.localeCompare(a.dateStr));
+
+        const summaryData = computeWeeklySummary(week);
+        const classSummary = summaryData.grades[String(grade)].find(x => x.classId === clsId);
+        const slipCount = timeline.filter(r => r.scoreTenth < 0).length;
+
+        return {
+          ok: true,
+          term,
+          week,
+          classId: clsId,
+          classDisplay: `${gNames[grade]}${cNum}`,
+          summary: classSummary,
+          slipCount,
+          timeline
+        };
+      }
+
+      if (action === 'changeHomeroomPassword') {
+        const u = APP_STATE.user;
+        if (!payload.newPassword || payload.newPassword.length < 4) {
+          throw new Error('新密碼長度至少需 4 碼');
+        }
+        const hr = MOCK_DB.homeroomUsers.find(h => h.teacherCode === u.teacherCode);
+        if (hr) hr.password = payload.newPassword;
+        return { ok: true, message: '✅ 測試環境導師密碼已暫時更新！' };
+      }
+
+      if (action === 'getAdminDashboard') {
+        const week = Number(payload.week);
+        const validRecs = MOCK_DB.records.filter(r => r.status === '有效' && r.week === week);
+        const dedRecs = validRecs.filter(r => r.scoreTenth < 0);
+
+        const classDatesMap = {};
+        const itemCountMap = {};
+        const teacherSlotMap = {};
+
+        dedRecs.forEach(r => {
+          if (!classDatesMap[r.classId]) classDatesMap[r.classId] = { classDisplay: r.classDisplay, dates: new Set() };
+          classDatesMap[r.classId].dates.add(r.dateStr);
+
+          (r.deductionItems || '').split('、').filter(Boolean).forEach(it => {
+            itemCountMap[it] = (itemCountMap[it] || 0) + 1;
+          });
+        });
+
+        validRecs.filter(r => r.scorerRole === '師長').forEach(r => {
+          const k = `${r.dateStr} ${r.classDisplay} ${r.area}`;
+          if (!teacherSlotMap[k]) teacherSlotMap[k] = [];
+          teacherSlotMap[k].push(r);
+        });
+
+        const consecutiveClasses = Object.values(classDatesMap)
+          .filter(v => v.dates.size >= 2)
+          .map(v => ({ classDisplay: v.classDisplay, dates: Array.from(v.dates) }));
+
+        const duplicateTeacherAlerts = Object.entries(teacherSlotMap)
+          .filter(([_, arr]) => arr.length >= 2)
+          .map(([key, records]) => ({ key, records }));
+
+        const topItems = Object.entries(itemCountMap)
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 10);
+
+        return {
+          ok: true,
+          stats: {
+            deductionCount: dedRecs.length,
+            deductedClassCount: Object.keys(classDatesMap).length,
+            consecutiveClasses,
+            duplicateTeacherAlerts,
+            topItems
+          },
+          records: validRecs
+        };
+      }
+
+      if (action === 'adminModifyRecord') {
+        const rec = MOCK_DB.records.find(r => r.recordId === payload.recordId);
+        if (!rec) throw new Error('找不到該筆紀錄');
+        if (payload.mode === 'delete') {
+          rec.status = '已刪除';
+          return { ok: true, message: '🗑️ 已於測試環境刪除該筆紀錄。' };
+        } else {
+          rec.scoreTenth = Number(payload.newScoreTenth);
+          rec.scoreDisplay = (rec.scoreTenth / 10).toFixed(1);
+          return { ok: true, message: '✏️ 已於測試環境修改該筆分數。' };
+        }
+      }
+
+      if (action === 'getWeeklySummary') {
+        return { ok: true, ...computeWeeklySummary(Number(payload.week)) };
+      }
+
+      if (action === 'saveWeeklyAdjustments') {
+        const w = Number(payload.week);
+        (payload.items || []).forEach(it => {
+          const key = `${term}_${w}_${it.classId}`;
+          MOCK_DB.adjustments[key] = {
+            recycleTenth: it.recycleTenth === '' ? null : Number(it.recycleTenth),
+            trashTenth: it.trashTenth === '' ? null : Number(it.trashTenth),
+            otherTenth: it.otherTenth === '' ? null : Number(it.otherTenth),
+            remark: it.remark || ''
+          };
+        });
+        return { ok: true, ...computeWeeklySummary(w) };
+      }
+
+      if (action === 'getPrintSheetData') {
+        const week = Number(payload.week);
+        const g = Number(payload.targetGrade);
+        const area = payload.area;
+        const scorerType = payload.scorerType;
+        const wInfo = MOCK_DB.weekDates.find(w => w.week === week) || { displayRange: TODAY_STR };
+
+        const classRows = [];
+        for (let c = 1; c <= 16; c++) {
+          const clsId = String(g * 100 + c);
+          const days = {
+            1: { scoreDisplay: '', slip: false },
+            2: { scoreDisplay: '', slip: false },
+            3: { scoreDisplay: '', slip: false },
+            4: { scoreDisplay: '', slip: false },
+            5: { scoreDisplay: '', slip: false }
+          };
+          let sumTenth = 0;
+          MOCK_DB.records
+            .filter(r => r.status === '有效' && r.week === week && r.classId === clsId && r.area === area && r.scorerRole === scorerType)
+            .forEach(r => {
+              const d = r.dayOfWeek;
+              if (days[d]) {
+                days[d].scoreDisplay = (r.scoreTenth > 0 ? '+' : '') + r.scoreDisplay;
+                days[d].slip = r.scoreTenth < 0;
+                sumTenth += r.scoreTenth;
+              }
+            });
+          classRows.push({
+            classNum: c,
+            days,
+            totalDisplay: sumTenth === 0 ? '0.0' : (sumTenth > 0 ? '+' + (sumTenth / 10).toFixed(1) : (sumTenth / 10).toFixed(1))
+          });
+        }
+        return {
+          ok: true,
+          term,
+          week,
+          displayRange: wInfo.displayRange,
+          scorerInfoText: scorerType === '師長' ? '師長巡檢評分' : `高${g === 1 ? '二' : (g === 2 ? '三' : '一')}互評股長`,
+          classRows
+        };
+      }
+
+      if (action === 'manageCalendar') {
+        if (payload.subAction === 'list') {
+          return { ok: true, events: MOCK_DB.calendarEvents };
+        }
+        if (payload.subAction === 'save') {
+          const ev = { ...payload.event, eventId: 'EV_' + Date.now() };
+          MOCK_DB.calendarEvents.push(ev);
+          return { ok: true, message: '✅ 活動已暫存至測試行事曆。' };
+        }
+        if (payload.subAction === 'delete') {
+          MOCK_DB.calendarEvents = MOCK_DB.calendarEvents.filter(e => e.eventId !== payload.eventId);
+          return { ok: true, message: '🗑️ 活動已刪除。' };
+        }
+      }
+
+      if (action === 'updateSystemSettings') {
+        MOCK_DB.academicYear = payload.academicYear;
+        MOCK_DB.semester = payload.semester;
+        MOCK_DB.currentWeek = Number(payload.currentWeek);
+        MOCK_DB.rotationWeek = Number(payload.rotationWeek);
+        MOCK_DB.broadcastText = payload.broadcastText;
+        if (payload.newPasscode) MOCK_DB.passcode = payload.newPasscode;
+        if (payload.newAdminPassword) MOCK_DB.adminPassword = payload.newAdminPassword;
+        return { ok: true, message: '✅ 測試環境系統參數已更新！' };
+      }
+
+      if (action === 'manageUsers') {
+        if (payload.subAction === 'getLists') {
+          return { ok: true, teacherScorers: MOCK_DB.teacherScorers };
+        }
+        if (payload.subAction === 'saveTeacherScorer') {
+          const idx = MOCK_DB.teacherScorers.findIndex(t => t.name === payload.name);
+          if (idx >= 0) {
+            MOCK_DB.teacherScorers[idx].title = payload.title;
+            if (payload.password) MOCK_DB.teacherScorers[idx].password = payload.password;
+          } else {
+            MOCK_DB.teacherScorers.push({ name: payload.name, title: payload.title, password: payload.password || '1234' });
+          }
+          return { ok: true, message: '✅ 師長帳號已暫存更新。' };
+        }
+        if (payload.subAction === 'deleteTeacherScorer') {
+          MOCK_DB.teacherScorers = MOCK_DB.teacherScorers.filter(t => t.name !== payload.name);
+          return { ok: true, message: '🗑️ 已刪除師長帳號。' };
+        }
+        if (payload.subAction === 'reorderTeacherScorers') {
+          const map = new Map(MOCK_DB.teacherScorers.map(t => [t.name, t]));
+          MOCK_DB.teacherScorers = payload.namesOrder.map(n => map.get(n)).filter(Boolean);
+          return { ok: true };
+        }
+        if (payload.subAction === 'batchImportHomeroom') {
+          const lines = payload.rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          const list = [];
+          lines.forEach(line => {
+            const parts = line.split(/[,\t]+/).map(s => s.trim());
+            if (parts.length >= 3) {
+              list.push({ teacherCode: parts[0], teacherName: parts[1], classId: parts[2], password: parts[0] });
+            }
+          });
+          if (list.length === 0) throw new Error('格式錯誤，請確認每行包含「教師代號,導師姓名,班級代號」');
+          MOCK_DB.homeroomUsers = list;
+          return { ok: true, message: `✅ 成功暫存匯入 ${list.length} 筆導師資料！` };
+        }
+        if (payload.subAction === 'resetHomeroomPassword') {
+          const hr = MOCK_DB.homeroomUsers.find(h => h.teacherCode === payload.teacherCode);
+          if (!hr) throw new Error('找不到該教師代號');
+          hr.password = hr.teacherCode;
+          return { ok: true, message: `✅ 已將 ${hr.teacherName} 密碼重設為 ${hr.teacherCode}。` };
+        }
+      }
+
+      throw new Error('未知的操作指令：' + action);
+    }
+
+    function computeWeeklySummary(week) {
+      const term = `${MOCK_DB.academicYear}-${MOCK_DB.semester}`;
+      const validRecs = MOCK_DB.records.filter(r => r.status === '有效' && r.week === week);
+      const grades = { '1': [], '2': [], '3': [] };
+
+      [1, 2, 3].forEach(g => {
+        const list = [];
+        for (let c = 1; c <= 16; c++) {
+          const clsId = String(g * 100 + c);
+          const clsRecs = validRecs.filter(r => r.classId === clsId);
+          let pubTenth = 0, respTenth = 0, toiletTenth = 0, teacherTenth = 0;
+
+          clsRecs.forEach(r => {
+            if (r.scorerRole === '師長' || r.scorerRole === '衛生組') {
+              teacherTenth += r.scoreTenth;
+            } else if (r.area === '公共區') {
+              pubTenth += r.scoreTenth;
+            } else if (r.area === '責任區') {
+              respTenth += r.scoreTenth;
+            } else if (r.area === '班廁') {
+              toiletTenth += r.scoreTenth;
+            }
+          });
+
+          const adj = MOCK_DB.adjustments[`${term}_${week}_${clsId}`] || {};
+          const recVal = adj.recycleTenth ?? null;
+          const trVal = adj.trashTenth ?? null;
+          const othVal = adj.otherTenth ?? null;
+
+          const subtotalTenth = pubTenth + respTenth + toiletTenth + teacherTenth + (recVal || 0) + (trVal || 0) + (othVal || 0);
+          const baseTenth = 800;
+          const totalTenth = baseTenth + subtotalTenth;
+
+          list.push({
+            classId: clsId,
+            classDisplay: `${gNames[g]}${c}`,
+            pubTenth,
+            respTenth,
+            toiletTenth,
+            teacherTenth,
+            recycleTenth: recVal,
+            trashTenth: trVal,
+            otherTenth: othVal,
+            subtotalTenth,
+            baseTenth,
+            totalTenth,
+            remark: adj.remark || '',
+            rank: 1
+          });
+        }
+
+        // 計算年級名次
+        const sorted = [...list].sort((a, b) => b.totalTenth - a.totalTenth);
+        list.forEach(item => {
+          item.rank = sorted.findIndex(s => s.totalTenth === item.totalTenth) + 1;
+        });
+        grades[String(g)] = list;
+      });
+
+      return { term, week, grades };
+    }
+
+    // =========================================================================
+    // 3. UI 工具與快捷測試填入
+    // =========================================================================
+    function quickFillTest(role) {
+      if (role === 'student') {
+        document.getElementById('stu-passcode').value = MOCK_DB.passcode;
+        document.getElementById('stu-grade').value = '2';
+        document.getElementById('stu-class').value = '1';
+        document.getElementById('stu-role-title').value = '服務股長';
+        document.getElementById('stu-name').value = '黃品妍';
+      } else if (role === 'teacher') {
+        const teaSel = document.getElementById('tea-name');
+        if (teaSel.options.length > 1) teaSel.selectedIndex = 1;
+        document.getElementById('tea-password').value = '1234';
+      } else if (role === 'homeroom') {
+        document.getElementById('hr-code').value = '1001';
+        document.getElementById('hr-password').value = '1001';
+      } else if (role === 'admin') {
+        document.getElementById('adm-password').value = MOCK_DB.adminPassword;
+      }
+      showToast('已自動填入測試帳號與密碼，請點擊登入！', 'info');
+    }
+
+    function showLoader(msg) {
+      document.getElementById('loader-text').textContent = msg || '載入中...';
+      const el = document.getElementById('global-loader');
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function hideLoader() {
+      const el = document.getElementById('global-loader');
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-500 text-slate-950',
+        info: 'bg-slate-800 text-white'
+      };
+      const div = document.createElement('div');
+      div.className = `px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold pointer-events-auto transition-all ${colors[type] || colors.info}`;
+      div.textContent = msg;
+      container.appendChild(div);
+      setTimeout(() => {
+        div.style.opacity = '0';
+        setTimeout(() => div.remove(), 300);
+      }, 3800);
+    }
+
+    function openLightbox(url, caption) {
+      document.getElementById('lightbox-img').src = url;
+      document.getElementById('lightbox-caption').textContent = caption || '';
+      const modal = document.getElementById('lightbox-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeLightbox() {
+      const modal = document.getElementById('lightbox-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handlePhotoImgError(imgEl, fileId) {}
+
+    // =========================================================================
+    // 4. 初始化與登入流程
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      const stuClassSel = document.getElementById('stu-class');
+      for (let c = 1; c <= 15; c++) {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c + ' 班';
+        stuClassSel.appendChild(opt);
+      }
+      await loadPublicInit();
+    });
+
+    async function loadPublicInit() {
+      const data = await callApi('getPublicInit', {}, true);
+      APP_STATE.publicInit = data;
+
+      const semText = data.semester === '2' ? '下學期' : '上學期';
+      document.getElementById('header-subtitle').textContent =
+        `${data.academicYear}學年度${semText}｜第 ${data.currentWeek} 週 (${data.currentWeekDateRange || data.todayStr})`;
+
+      if (data.broadcastText) {
+        document.getElementById('login-broadcast-text').textContent = data.broadcastText;
+        document.getElementById('login-broadcast-box').classList.remove('hidden');
+        document.getElementById('scorer-broadcast-text').textContent = data.broadcastText;
+        document.getElementById('scorer-broadcast-bar').classList.remove('hidden');
+      }
+
+      const teaSel = document.getElementById('tea-name');
+      teaSel.innerHTML = '<option value="">-- 請選擇師長姓名 --</option>';
+      (data.teacherScorers || []).forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.name;
+        opt.textContent = t.title ? `${t.name}（${t.title}）` : t.name;
+        teaSel.appendChild(opt);
+      });
+
+      const weekSelectors = ['hr-week-select', 'adm-dash-week', 'adm-sum-week', 'bf-week', 'pr-week'];
+      weekSelectors.forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        sel.innerHTML = '';
+        (data.weekDates || []).forEach(w => {
+          const opt = document.createElement('option');
+          opt.value = w.week;
+          opt.textContent = `第 ${w.week} 週 (${w.displayRange})`;
+          if (Number(w.week) === Number(data.currentWeek)) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      });
+
+      const bfClass = document.getElementById('bf-class');
+      if (bfClass) {
+        bfClass.innerHTML = '';
+        [1, 2, 3].forEach(g => {
+          for (let c = 1; c <= 16; c++) {
+            const cid = String(g * 100 + c);
+            const opt = document.createElement('option');
+            opt.value = cid;
+            opt.textContent = `${gNames[g]}${c} (${cid})`;
+            bfClass.appendChild(opt);
+          }
+        });
+      }
+      document.getElementById('bf-date').value = data.todayStr;
+      updateStudentNameSuggestions();
+    }
+
+    function updateStudentNameSuggestions() {
+      if (!APP_STATE.publicInit) return;
+      const g = Number(document.getElementById('stu-grade').value);
+      const c = Number(document.getElementById('stu-class').value);
+      const clsId = String(g * 100 + c);
+      const names = (APP_STATE.publicInit.studentScorerMap || {})[clsId] || [];
+      const dl = document.getElementById('stu-name-list');
+      dl.innerHTML = '';
+      names.forEach(n => {
+        const opt = document.createElement('option');
+        opt.value = n;
+        dl.appendChild(opt);
+      });
+    }
+
+    function switchLoginTab(tab) {
+      ['student', 'teacher', 'homeroom', 'admin'].forEach(t => {
+        const btn = document.getElementById('ltab-' + t);
+        const form = document.getElementById('form-login-' + t);
+        if (t === tab) {
+          btn.className = 'py-3.5 px-1 border-b-2 border-teal-600 text-teal-700 bg-white transition';
+          form.classList.remove('hidden');
+        } else {
+          btn.className = 'py-3.5 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition';
+          form.classList.add('hidden');
+        }
+      });
+    }
+
+    async function submitLoginStudent(e) {
+      e.preventDefault();
+      try {
+        const res = await callApi('loginStudent', {
+          passcode: document.getElementById('stu-passcode').value,
+          grade: Number(document.getElementById('stu-grade').value),
+          classNum: Number(document.getElementById('stu-class').value),
+          roleTitle: document.getElementById('stu-role-title').value,
+          name: document.getElementById('stu-name').value
+        });
+        saveSessionAndRoute(res.token, res.user);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function submitLoginTeacher(e) {
+      e.preventDefault();
+      try {
+        const res = await callApi('loginTeacherScorer', {
+          name: document.getElementById('tea-name').value,
+          password: document.getElementById('tea-password').value
+        });
+        saveSessionAndRoute(res.token, res.user);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function submitLoginHomeroom(e) {
+      e.preventDefault();
+      try {
+        const res = await callApi('loginHomeroom', {
+          teacherCode: document.getElementById('hr-code').value,
+          password: document.getElementById('hr-password').value
+        });
+        saveSessionAndRoute(res.token, res.user);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function submitLoginAdmin(e) {
+      e.preventDefault();
+      try {
+        const res = await callApi('loginAdmin', {
+          password: document.getElementById('adm-password').value
+        });
+        saveSessionAndRoute(res.token, res.user);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function saveSessionAndRoute(token, user) {
+      APP_STATE.token = token;
+      APP_STATE.user = user;
+      routeAfterLogin();
+    }
+
+    function logout() {
+      APP_STATE.token = null;
+      APP_STATE.user = null;
+      ['view-scorer', 'view-homeroom', 'view-admin'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('view-login').classList.remove('hidden');
+      document.getElementById('btn-logout').classList.add('hidden');
+      document.getElementById('current-user-badge').classList.add('hidden');
+    }
+
+    async function routeAfterLogin() {
+      const u = APP_STATE.user;
+      document.getElementById('view-login').classList.add('hidden');
+      document.getElementById('btn-logout').classList.remove('hidden');
+
+      const badge = document.getElementById('current-user-badge');
+      badge.classList.remove('hidden');
+
+      if (u.role === 'student' || u.role === 'teacher_scorer') {
+        badge.textContent = u.role === 'student'
+          ? `[測試] ${u.scorerClassCode} ${u.scorerName} (${u.roleTitle})`
+          : `[測試] 師長：${u.scorerName}`;
+        document.getElementById('view-scorer').classList.remove('hidden');
+        await initScorerWorkspace();
+      } else if (u.role === 'homeroom') {
+        badge.textContent = `[測試] ${u.classId} 導師：${u.teacherName}`;
+        document.getElementById('view-homeroom').classList.remove('hidden');
+        await loadHomeroomDashboard();
+      } else if (u.role === 'admin') {
+        badge.textContent = '[測試] 衛生組管理員';
+        document.getElementById('view-admin').classList.remove('hidden');
+        await initAdminWorkspace();
+      }
+    }
+
+    // =========================================================================
+    // 5. 評分員工作區 (學生與師長共用)
+    // =========================================================================
+    async function initScorerWorkspace() {
+      const ctx = await callApi('getScorerContext', {}, true);
+      APP_STATE.scorerContext = ctx;
+      const u = APP_STATE.user;
+
+      document.getElementById('scorer-date-label').textContent = `測試評分日期：${ctx.todayStr}（週一至週五 09:55~10:10）`;
+
+      if (u.role === 'student') {
+        APP_STATE.selectedTargetGrade = Number(u.targetGrade);
+        APP_STATE.selectedTargetArea = String(u.targetArea);
+        document.getElementById('teacher-switcher-bar').classList.add('hidden');
+        const gLabel = { 1: '高一', 2: '高二', 3: '高三' };
+        document.getElementById('scorer-duty-badge').textContent =
+          `本週鎖定任務：${gLabel[u.targetGrade]}・${u.targetArea}`;
+      } else {
+        document.getElementById('teacher-switcher-bar').classList.remove('hidden');
+        setTeacherTargetGrade(APP_STATE.selectedTargetGrade || 1, true);
+        setTeacherTargetArea(APP_STATE.selectedTargetArea || '公共區', true);
+      }
+
+      renderScoreButtonsGrid();
+      renderScorerClassGrid();
+    }
+
+    function setTeacherTargetGrade(g, skipRender = false) {
+      APP_STATE.selectedTargetGrade = g;
+      [1, 2, 3].forEach(idx => {
+        const btn = document.getElementById('tgrade-btn-' + idx);
+        btn.className = idx === g
+          ? 'py-2 rounded-lg text-xs font-bold border border-indigo-600 bg-indigo-600 text-white transition'
+          : 'py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition';
+      });
+      if (!skipRender) {
+        APP_STATE.selectedClassNum = null;
+        document.getElementById('scorer-form-card').classList.add('hidden');
+        renderScorerClassGrid();
+      }
+    }
+
+    function setTeacherTargetArea(area, skipRender = false) {
+      APP_STATE.selectedTargetArea = area;
+      ['公共區', '責任區', '班廁'].forEach(a => {
+        const btn = document.getElementById('tarea-btn-' + a);
+        btn.className = a === area
+          ? 'py-2 rounded-lg text-xs font-bold border border-indigo-600 bg-indigo-600 text-white transition'
+          : 'py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition';
+      });
+      if (!skipRender) {
+        APP_STATE.selectedClassNum = null;
+        document.getElementById('scorer-form-card').classList.add('hidden');
+        renderScorerClassGrid();
+      }
+    }
+
+    function renderScorerClassGrid() {
+      const ctx = APP_STATE.scorerContext;
+      const u = APP_STATE.user;
+      const g = APP_STATE.selectedTargetGrade;
+      const area = APP_STATE.selectedTargetArea;
+
+      if (u.role === 'teacher_scorer') {
+        document.getElementById('scorer-duty-badge').textContent = `師長評分：高${gNames[g]}・${area}`;
+        [1, 2, 3].forEach(gr => {
+          const map = (ctx.todayTeacherProgress || {})[String(gr)] || {};
+          let done = 0;
+          for (let c = 1; c <= 16; c++) {
+            const cid = String(gr * 100 + c);
+            if (map[cid + '_' + area]) done++;
+          }
+          document.getElementById('tprog-' + gr).textContent = `${done}/16`;
+        });
+      }
+
+      const grid = document.getElementById('scorer-class-grid');
+      grid.innerHTML = '';
+      let doneCount = 0;
+      const missingNames = [];
+
+      for (let c = 1; c <= 16; c++) {
+        const clsId = String(g * 100 + c);
+        const slotKey = clsId + '_' + area;
+        const progressMap = u.role === 'student'
+          ? (ctx.todayStudentProgress || {})
+          : ((ctx.todayTeacherProgress || {})[String(g)] || {});
+        const doneRec = progressMap[slotKey];
+        const prevDeduct = (ctx.previousDayDeducted || {})[slotKey];
+
+        if (doneRec) doneCount++;
+        else missingNames.push(gNames[g] + c);
+
+        const isSelected = APP_STATE.selectedClassNum === c;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => selectTargetClass(c);
+
+        let baseStyle = 'relative py-2.5 px-1 rounded-xl border text-center transition flex flex-col items-center justify-center ';
+        if (isSelected) {
+          baseStyle += 'border-teal-600 ring-2 ring-teal-500 bg-teal-50 text-teal-950 font-extrabold';
+        } else if (doneRec) {
+          baseStyle += 'border-emerald-300 bg-emerald-50/80 text-emerald-900 font-bold';
+        } else {
+          baseStyle += 'border-slate-200 bg-white hover:border-slate-400 text-slate-700 font-semibold';
+        }
+        btn.className = baseStyle;
+
+        const scoreTag = doneRec
+          ? `<span class="text-[11px] mt-0.5 ${doneRec.scoreTenth < 0 ? 'text-rose-600' : 'text-emerald-700'}">${doneRec.scoreTenth > 0 ? '+' : ''}${(doneRec.scoreTenth / 10).toFixed(1)}</span>`
+          : `<span class="text-[11px] mt-0.5 text-slate-400">未評</span>`;
+
+        const prevDot = prevDeduct
+          ? `<span title="前一日已有扣分" class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-500"></span>`
+          : '';
+
+        btn.innerHTML = `${prevDot}<span class="text-sm">${gNames[g]}${c}</span>${scoreTag}`;
+        grid.appendChild(btn);
+      }
+
+      document.getElementById('scorer-progress-text').textContent = `今日進度：${doneCount} / 16 班`;
+      document.getElementById('scorer-missing-text').textContent =
+        missingNames.length > 0 ? `尚缺：${missingNames.join('、')}` : '🎉 本區 16 班已全數完成評分！';
+    }
+
+    function renderScoreButtonsGrid() {
+      const grid = document.getElementById('score-buttons-grid');
+      grid.innerHTML = '';
+      for (let t = -10; t <= 10; t++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.tenth = t;
+        btn.onclick = () => setScoreTenth(t);
+        btn.textContent = t === 0 ? '0.0' : (t > 0 ? '+' + (t / 10).toFixed(1) : (t / 10).toFixed(1));
+        grid.appendChild(btn);
+      }
+      updateScoreButtonsHighlight();
+    }
+
+    function setScoreTenth(t) {
+      APP_STATE.selectedScoreTenth = t;
+      updateScoreButtonsHighlight();
+
+      const disp = document.getElementById('current-score-display');
+      disp.textContent = t === 0 ? '0.0' : (t > 0 ? '+' + (t / 10).toFixed(1) : (t / 10).toFixed(1));
+
+      const dedSec = document.getElementById('deduction-detail-section');
+      if (t < 0) {
+        disp.className = 'text-lg font-extrabold px-3 py-0.5 rounded-lg bg-rose-100 text-rose-700';
+        dedSec.classList.remove('hidden');
+      } else if (t > 0) {
+        disp.className = 'text-lg font-extrabold px-3 py-0.5 rounded-lg bg-emerald-100 text-emerald-700';
+        dedSec.classList.add('hidden');
+      } else {
+        disp.className = 'text-lg font-extrabold px-3 py-0.5 rounded-lg bg-slate-100 text-slate-800';
+        dedSec.classList.add('hidden');
+      }
+    }
+
+    function updateScoreButtonsHighlight() {
+      const cur = APP_STATE.selectedScoreTenth;
+      document.querySelectorAll('#score-buttons-grid button').forEach(btn => {
+        const val = Number(btn.dataset.tenth);
+        let cls = 'py-2 rounded-lg text-xs font-bold border transition ';
+        if (val === cur) {
+          if (val < 0) cls += 'bg-rose-600 text-white border-rose-600 shadow-xs';
+          else if (val > 0) cls += 'bg-emerald-600 text-white border-emerald-600 shadow-xs';
+          else cls += 'bg-slate-800 text-white border-slate-800 shadow-xs';
+        } else {
+          if (val < 0) cls += 'bg-rose-50/50 text-rose-800 border-rose-200 hover:bg-rose-100';
+          else if (val > 0) cls += 'bg-emerald-50/50 text-emerald-800 border-emerald-200 hover:bg-emerald-100';
+          else cls += 'bg-slate-50 text-slate-800 border-slate-300 hover:bg-slate-100';
+        }
+        btn.className = cls;
+      });
+    }
+
+    function selectTargetClass(classNum) {
+      APP_STATE.selectedClassNum = classNum;
+      APP_STATE.selectedDeductionItems = [];
+      APP_STATE.pendingPhotos = [];
+      document.getElementById('photo-preview-grid').innerHTML = '';
+      document.getElementById('photo-count-badge').textContent = '已選 0 張';
+      document.getElementById('deduct-other-note').value = '';
+      document.getElementById('deduct-toilet-room').value = '';
+
+      renderScorerClassGrid();
+
+      const ctx = APP_STATE.scorerContext;
+      const g = APP_STATE.selectedTargetGrade;
+      const area = APP_STATE.selectedTargetArea;
+      const clsId = String(g * 100 + classNum);
+      const slotKey = clsId + '_' + area;
+      const areaInfo = (ctx.cleaningAreas || {})[clsId] || {};
+
+      document.getElementById('scorer-form-card').classList.remove('hidden');
+      document.getElementById('selected-class-title').textContent =
+        `${areaInfo.displayName || clsId}（${clsId}）— ${area}`;
+      document.getElementById('selected-class-meta').textContent =
+        areaInfo.locationTag ? `教室位置屬性：${areaInfo.locationTag}` : '';
+
+      const u = APP_STATE.user;
+      const progressMap = u.role === 'student'
+        ? (ctx.todayStudentProgress || {})
+        : ((ctx.todayTeacherProgress || {})[String(g)] || {});
+      const existing = progressMap[slotKey];
+      document.getElementById('chk-is-correction').checked = Boolean(existing);
+
+      const dupBox = document.getElementById('same-day-teacher-alert');
+      if (u.role === 'teacher_scorer' && existing && existing.scorerName !== u.scorerName) {
+        document.getElementById('same-day-teacher-alert-text').textContent =
+          `⚠️ 提醒：此班今日已由「${existing.scorerName}」評分（${(existing.scoreTenth / 10).toFixed(1)} 分），若非重複評分請確認。`;
+        dupBox.classList.remove('hidden');
+      } else {
+        dupBox.classList.add('hidden');
+      }
+
+      const prevDed = (ctx.previousDayDeducted || {})[slotKey];
+      const prevBox = document.getElementById('prev-day-alert');
+      if (prevDed) {
+        document.getElementById('prev-day-alert-detail').textContent =
+          `${prevDed.date} 扣 ${(prevDed.scoreTenth / 10).toFixed(1)} 分｜地點：${prevDed.location}｜原因：${prevDed.items}`;
+        prevBox.classList.remove('hidden');
+      } else {
+        prevBox.classList.add('hidden');
+      }
+
+      populateLinkedLocations(areaInfo, area);
+      populateDeductionPills(area);
+      setScoreTenth(0);
+      document.getElementById('scorer-form-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function populateLinkedLocations(areaInfo, area) {
+      const sel = document.getElementById('deduct-location-select');
+      const toiletWrap = document.getElementById('deduct-toilet-room-wrap');
+      const noteEl = document.getElementById('deduct-boundary-note');
+      const g = APP_STATE.selectedTargetGrade;
+      const classNum = APP_STATE.selectedClassNum;
+      const clsId = String(g * 100 + classNum);
+
+      sel.innerHTML = '<option value="">-- 請選擇被扣分的具體掃區位置 --</option>';
+
+      if (areaInfo.boundaryNote) {
+        noteEl.textContent = '📌 掃區界線備註：' + areaInfo.boundaryNote;
+        noteEl.classList.remove('hidden');
+      } else {
+        noteEl.classList.add('hidden');
+      }
+
+      if (area === '公共區') {
+        toiletWrap.classList.add('hidden');
+        (areaInfo.publicLocations || []).forEach(loc => {
+          const opt = document.createElement('option');
+          opt.value = loc;
+          opt.textContent = loc;
+          sel.appendChild(opt);
+        });
+      } else if (area === '責任區') {
+        toiletWrap.classList.add('hidden');
+        const fixedResp = [
+          '教室內部（地面、講台、黑板溝槽、桌椅）',
+          '窗戶與窗台（玻璃、軌道溝槽、外瓷磚平台）',
+          '教室外部走廊（地面、掃具擺放）',
+          '垃圾與資源回收區'
+        ];
+        fixedResp.forEach(loc => {
+          const opt = document.createElement('option');
+          opt.value = loc;
+          opt.textContent = loc;
+          sel.appendChild(opt);
+        });
+        (areaInfo.sinkLocations || []).forEach(sink => {
+          const opt = document.createElement('option');
+          opt.value = '【輪值洗手台/飲水機】' + sink;
+          opt.textContent = '【輪值洗手台/飲水機】' + sink;
+          sel.appendChild(opt);
+        });
+      } else if (area === '班廁') {
+        toiletWrap.classList.remove('hidden');
+        const rawToilet = CLASS_TOILET_MAP[clsId] || '';
+        if (rawToilet) {
+          const parts = rawToilet.split(/[;；]+/).map(s => s.trim()).filter(Boolean);
+          if (parts.length > 1) {
+            sel.innerHTML += `<option value="${rawToilet}">${rawToilet} (全選)</option>`;
+            parts.forEach(p => { sel.innerHTML += `<option value="${p}">${p}</option>`; });
+          } else {
+            sel.innerHTML += `<option value="${rawToilet}">${rawToilet}</option>`;
+          }
+        }
+        sel.innerHTML += '<option value="其他班廁區域">其他班廁區域 (請於下方廁所編號補充)</option>';
+      }
+    }
+
+    function populateDeductionPills(area) {
+      const container = document.getElementById('deduction-pills-container');
+      container.innerHTML = '';
+      const items = ((APP_STATE.scorerContext.deductionItems || {})[area]) || [];
+      items.forEach(it => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = it.name;
+        btn.className = 'px-3 py-1.5 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:border-rose-400 transition text-left';
+        btn.onclick = () => {
+          const idx = APP_STATE.selectedDeductionItems.indexOf(it.name);
+          if (idx === -1) {
+            APP_STATE.selectedDeductionItems.push(it.name);
+            btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold border border-rose-600 bg-rose-600 text-white shadow-xs transition text-left';
+          } else {
+            APP_STATE.selectedDeductionItems.splice(idx, 1);
+            btn.className = 'px-3 py-1.5 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:border-rose-400 transition text-left';
+          }
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // 6. 照片壓縮與沙盒佇列上傳
+    // =========================================================================
+    async function handlePhotoFilesSelected(e) {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      showLoader(`正在壓縮 ${files.length} 張現場照片...`);
+      try {
+        for (const file of files) {
+          const compressedDataUrl = await compressImageFile(file, 1024, 0.72);
+          APP_STATE.pendingPhotos.push({
+            id: 'P_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            dataUrl: compressedDataUrl,
+            name: file.name
+          });
+        }
+        renderPendingPhotoPreviews();
+      } catch (err) {
+        showToast('照片處理失敗：' + err.message, 'error');
+      } finally {
+        hideLoader();
+        e.target.value = '';
+      }
+    }
+
+    function compressImageFile(file, maxSide, quality) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxSide || h > maxSide) {
+              if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+              else { w = Math.round((w * maxSide) / h); h = maxSide; }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => reject(new Error('圖片讀取失敗'));
+          img.src = ev.target.result;
+        };
+        reader.onerror = () => reject(new Error('檔案讀取失敗'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderPendingPhotoPreviews() {
+      const grid = document.getElementById('photo-preview-grid');
+      grid.innerHTML = '';
+      document.getElementById('photo-count-badge').textContent = `已選 ${APP_STATE.pendingPhotos.length} 張`;
+
+      APP_STATE.pendingPhotos.forEach((p, idx) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-100';
+        wrap.innerHTML = `
+          <img src="${p.dataUrl}" class="w-full h-full object-cover" />
+          <button type="button" onclick="removePendingPhoto(${idx})" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white text-xs font-bold flex items-center justify-center">✕</button>
+        `;
+        grid.appendChild(wrap);
+      });
+    }
+
+    function removePendingPhoto(idx) {
+      APP_STATE.pendingPhotos.splice(idx, 1);
+      renderPendingPhotoPreviews();
+    }
+
+    async function submitCurrentClassScore() {
+      if (!APP_STATE.selectedClassNum) {
+        showToast('請先點選要評分的班級。', 'warning');
+        return;
+      }
+      const g = APP_STATE.selectedTargetGrade;
+      const clsId = String(g * 100 + APP_STATE.selectedClassNum);
+      const area = APP_STATE.selectedTargetArea;
+      const scoreTenth = APP_STATE.selectedScoreTenth;
+      const isCorrection = document.getElementById('chk-is-correction').checked;
+
+      let specificLocation = document.getElementById('deduct-location-select').value;
+      const toiletRoom = document.getElementById('deduct-toilet-room').value.trim();
+      if (area === '班廁' && toiletRoom) {
+        specificLocation = specificLocation ? `${specificLocation} [廁所編號：${toiletRoom}]` : `[廁所編號：${toiletRoom}]`;
+      }
+      const otherNote = document.getElementById('deduct-other-note').value.trim();
+
+      if (scoreTenth < 0) {
+        if (!specificLocation) {
+          showToast('請選擇被扣分的掃區具體地點。', 'warning');
+          return;
+        }
+        if (APP_STATE.selectedDeductionItems.length === 0 && !otherNote) {
+          showToast('請至少勾選一項扣分細項或填寫其他說明。', 'warning');
+          return;
+        }
+        if (APP_STATE.pendingPhotos.length < 1) {
+          showToast('有扣分時，必須至少上傳一張現場照片！', 'warning');
+          return;
+        }
+      }
+
+      const photosToUpload = [...APP_STATE.pendingPhotos];
+
+      try {
+        const res = await callApi('submitScore', {
+          classId: clsId,
+          area: area,
+          scoreTenth: scoreTenth,
+          isCorrection: isCorrection,
+          specificLocation: specificLocation,
+          deductionItems: APP_STATE.selectedDeductionItems,
+          otherNote: otherNote
+        });
+
+        showToast(`✅ [測試暫存] ${clsId} 班分數（${(scoreTenth / 10).toFixed(1)}）已模擬送出！`, 'success');
+
+        if (photosToUpload.length > 0) {
+          photosToUpload.forEach((p, idx) => {
+            APP_STATE.uploadQueue.push({
+              recordId: res.recordId,
+              classId: clsId,
+              seq: idx + 1,
+              base64Data: p.dataUrl
+            });
+          });
+          processPhotoUploadQueue();
+        }
+
+        APP_STATE.pendingPhotos = [];
+        document.getElementById('photo-preview-grid').innerHTML = '';
+        document.getElementById('scorer-form-card').classList.add('hidden');
+        APP_STATE.selectedClassNum = null;
+        await initScorerWorkspace();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function processPhotoUploadQueue() {
+      if (APP_STATE.isUploadingQueue) return;
+      APP_STATE.isUploadingQueue = true;
+      const banner = document.getElementById('upload-queue-banner');
+      const statusText = document.getElementById('upload-queue-status');
+      banner.classList.remove('hidden');
+
+      while (APP_STATE.uploadQueue.length > 0) {
+        const task = APP_STATE.uploadQueue[0];
+        statusText.textContent = `📤 正在模擬存入 ${task.classId} 班第 ${task.seq} 張照片...`;
+        await callApi('uploadPhoto', {
+          recordId: task.recordId,
+          seq: task.seq,
+          base64Data: task.base64Data
+        }, true);
+        APP_STATE.uploadQueue.shift();
+      }
+
+      APP_STATE.isUploadingQueue = false;
+      banner.classList.add('hidden');
+      showToast('📷 測試照片已暫存至瀏覽器記憶體！', 'success');
+    }
+
+    // =========================================================================
+    // 7. 導師查詢端工作區
+    // =========================================================================
+    async function loadHomeroomDashboard() {
+      const week = Number(document.getElementById('hr-week-select').value);
+      try {
+        const data = await callApi('getHomeroomData', { week });
+        const u = APP_STATE.user;
+
+        document.getElementById('hr-class-heading').textContent = `${data.classDisplay}（${data.classId}）整潔競賽查詢`;
+        document.getElementById('hr-teacher-sub').textContent = `導師：${u.teacherName}｜${data.term} 學期 第 ${data.week} 週`;
+
+        if (data.summary) {
+          const s = data.summary;
+          document.getElementById('hr-stat-total').textContent = (s.totalTenth / 10).toFixed(1);
+          document.getElementById('hr-stat-rank').textContent = `年級第 ${s.rank} 名`;
+
+          const fmt = v => v === null ? '-' : (v > 0 ? '+' + (v / 10).toFixed(1) : (v / 10).toFixed(1));
+          document.getElementById('hr-stat-breakdown').innerHTML = `
+            <div class="bg-slate-50 p-1.5 rounded-lg"><p class="text-[10px] text-slate-400">公共區</p><p class="font-bold">${fmt(s.pubTenth)}</p></div>
+            <div class="bg-slate-50 p-1.5 rounded-lg"><p class="text-[10px] text-slate-400">責任區</p><p class="font-bold">${fmt(s.respTenth)}</p></div>
+            <div class="bg-slate-50 p-1.5 rounded-lg"><p class="text-[10px] text-slate-400">班廁</p><p class="font-bold">${fmt(s.toiletTenth)}</p></div>
+            <div class="bg-slate-50 p-1.5 rounded-lg"><p class="text-[10px] text-slate-400">師長</p><p class="font-bold">${fmt(s.teacherTenth)}</p></div>
+          `;
+        }
+        document.getElementById('hr-stat-slips').textContent = data.slipCount;
+
+        const list = document.getElementById('hr-timeline-list');
+        if (!data.timeline || data.timeline.length === 0) {
+          list.innerHTML = '<div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-400 border border-slate-200">本週尚無評分紀錄</div>';
+          return;
+        }
+
+        const dowNames = { 1: '週一', 2: '週二', 3: '週三', 4: '週四', 5: '週五' };
+        list.innerHTML = data.timeline.map(rec => {
+          const isNeg = rec.scoreTenth < 0;
+          const isPos = rec.scoreTenth > 0;
+          const cardBorder = isNeg ? 'border-rose-300 bg-rose-50/40' : (isPos ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-200 bg-white');
+          const badgeStyle = isNeg ? 'bg-rose-600 text-white' : (isPos ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700');
+          const scoreText = (rec.scoreTenth > 0 ? '+' : '') + rec.scoreDisplay + ' 分';
+
+          const photosHtml = (rec.photos && rec.photos.length > 0)
+            ? `<div class="mt-3 pt-3 border-t border-rose-200/60">
+                <p class="text-xs font-bold text-slate-600 mb-2">📷 現場佐證照片（點擊放大）：</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  ${rec.photos.map(p => `
+                    <div onclick="openLightbox('${p.url}', '${rec.dateStr} ${rec.area} - ${rec.deductionItems}')" class="aspect-video rounded-xl overflow-hidden border border-slate-300 bg-slate-100 cursor-zoom-in shadow-xs">
+                      <img src="${p.url}" class="w-full h-full object-cover hover:scale-105 transition" />
+                    </div>
+                  `).join('')}
+                </div>
+              </div>`
+            : '';
+
+          return `
+            <div class="rounded-2xl p-4 border shadow-xs ${cardBorder}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm text-slate-900">${rec.dateStr}（${dowNames[rec.dayOfWeek] || ''}）</span>
+                  <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-800 text-white">${rec.area}</span>
+                  <span class="text-xs text-slate-500">${rec.scorerLabel}</span>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-extrabold ${badgeStyle}">${scoreText}</span>
+              </div>
+              ${isNeg ? `
+                <div class="mt-2.5 text-xs sm:text-sm space-y-1 text-slate-800">
+                  <p><strong class="text-rose-800">被扣分掃區：</strong>${rec.specificLocation || '未指定'}</p>
+                  <p><strong class="text-rose-800">缺失細項：</strong>${rec.deductionItems || '無'}</p>
+                  ${rec.otherNote ? `<p><strong class="text-rose-800">補充說明：</strong>${rec.otherNote}</p>` : ''}
+                </div>
+              ` : `<p class="mt-1.5 text-xs text-slate-500">${isPos ? '表現優良予以加分鼓勵！' : '今日巡檢正常無缺失。'}</p>`}
+              ${photosHtml}
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function openChangePasswordModal() {
+      const m = document.getElementById('modal-change-pw');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeChangePasswordModal() {
+      const m = document.getElementById('modal-change-pw');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    async function submitHomeroomNewPassword() {
+      const pw = document.getElementById('hr-new-pw-input').value.trim();
+      try {
+        const res = await callApi('changeHomeroomPassword', { newPassword: pw });
+        showToast(res.message, 'success');
+        document.getElementById('hr-new-pw-input').value = '';
+        closeChangePasswordModal();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // =========================================================================
+    // 8. 衛生組長管理後台工作區
+    // =========================================================================
+    async function initAdminWorkspace() {
+      if (APP_STATE.publicInit) {
+        document.getElementById('set-year').value = APP_STATE.publicInit.academicYear;
+        document.getElementById('set-sem').value = APP_STATE.publicInit.semester;
+        document.getElementById('set-cur-week').value = APP_STATE.publicInit.currentWeek;
+        document.getElementById('set-rot-week').value = APP_STATE.publicInit.rotationWeek;
+        document.getElementById('set-broadcast').value = APP_STATE.publicInit.broadcastText;
+      }
+      APP_STATE.scorerContext = await callApi('getScorerContext', {}, true);
+      updateBackfillLocationOptions();
+      await loadAdminDashboard();
+    }
+
+    function switchAdminTab(tab) {
+      ['dashboard', 'summary', 'backfill', 'calendar', 'settings'].forEach(t => {
+        const btn = document.getElementById('atab-' + t);
+        const pane = document.getElementById('admin-pane-' + t);
+        if (t === tab) {
+          btn.className = 'px-4 py-2.5 rounded-xl bg-slate-900 text-white whitespace-nowrap';
+          pane.classList.remove('hidden');
+        } else {
+          btn.className = 'px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 whitespace-nowrap';
+          pane.classList.add('hidden');
+        }
+      });
+
+      if (tab === 'dashboard') loadAdminDashboard();
+      else if (tab === 'summary') loadAdminWeeklySummary();
+      else if (tab === 'calendar') loadCalendarEvents();
+      else if (tab === 'settings') loadAdminUserLists();
+    }
+
+    async function loadAdminDashboard() {
+      const week = Number(document.getElementById('adm-dash-week').value);
+      const data = await callApi('getAdminDashboard', { week });
+      APP_STATE.adminDashboardData = data;
+
+      document.getElementById('adm-kpi-deduct').textContent = data.stats.deductionCount;
+      document.getElementById('adm-kpi-classes').textContent = data.stats.deductedClassCount;
+      document.getElementById('adm-kpi-consec').textContent = data.stats.consecutiveClasses.length;
+      document.getElementById('adm-kpi-dup').textContent = data.stats.duplicateTeacherAlerts.length;
+
+      const alertBox = document.getElementById('adm-alerts-box');
+      let alertHtml = '';
+      if (data.stats.duplicateTeacherAlerts.length > 0) {
+        data.stats.duplicateTeacherAlerts.forEach(d => {
+          const names = d.records.map(r => `${r.scorerName}(${r.scoreDisplay})`).join('、');
+          alertHtml += `<div class="p-2 rounded-lg bg-purple-50 border border-purple-200 text-purple-900">🚨 <strong>重複師長評分：</strong>${d.key} 出現多筆（${names}）</div>`;
+        });
+      }
+      if (data.stats.consecutiveClasses.length > 0) {
+        data.stats.consecutiveClasses.forEach(c => {
+          alertHtml += `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">⚠️ <strong>多日扣分班級：</strong>${c.classDisplay}（${c.dates.join('、')}）</div>`;
+        });
+      }
+      alertBox.innerHTML = alertHtml || '<p class="text-slate-400">本週目前無重複評分或多日扣分異常。</p>';
+
+      const topBox = document.getElementById('adm-top-items-box');
+      if (data.stats.topItems.length === 0) {
+        topBox.innerHTML = '<p class="text-slate-400">本週尚無扣分細項統計。</p>';
+      } else {
+        topBox.innerHTML = data.stats.topItems.map((it, idx) => `
+          <div class="flex items-center justify-between py-1 border-b border-slate-100">
+            <span class="truncate pr-2">${idx + 1}. ${it.name}</span>
+            <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">${it.count} 次</span>
+          </div>
+        `).join('');
+      }
+
+      renderAdminRecordsList();
+    }
+
+    function renderAdminRecordsList() {
+      const data = APP_STATE.adminDashboardData;
+      if (!data) return;
+      const gradeFilter = document.getElementById('adm-filter-grade').value;
+      const deductOnly = document.getElementById('adm-filter-deduct-only').checked;
+
+      const filtered = (data.records || []).filter(r => {
+        if (r.status !== '有效') return false;
+        if (gradeFilter !== 'all' && String(r.grade) !== gradeFilter) return false;
+        if (deductOnly && r.scoreTenth >= 0) return false;
+        return true;
+      });
+
+      const listEl = document.getElementById('adm-records-list');
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<p class="text-center text-sm text-slate-400 py-6">符合篩選條件的評分紀錄為 0 筆。</p>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(r => {
+        const isNeg = r.scoreTenth < 0;
+        const photosHtml = (r.photos && r.photos.length > 0)
+          ? `<div class="flex flex-wrap gap-2 mt-2">
+              ${r.photos.map(p => `
+                <img src="${p.url}" onclick="openLightbox('${p.url}', '${r.dateStr} ${r.classDisplay} ${r.area}')"
+                  class="w-20 h-20 rounded-lg object-cover border border-slate-300 cursor-zoom-in" />
+              `).join('')}
+            </div>`
+          : '';
+
+        return `
+          <div class="p-3.5 rounded-xl border ${isNeg ? 'border-rose-200 bg-rose-50/30' : 'border-slate-200 bg-slate-50/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1 text-xs">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-extrabold text-sm text-slate-900">${r.classDisplay}（${r.classId}）</span>
+                <span class="px-2 py-0.5 rounded bg-slate-800 text-white font-bold">${r.area}</span>
+                <span class="px-2 py-0.5 rounded font-extrabold ${isNeg ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}">${r.scoreTenth > 0 ? '+' : ''}${r.scoreDisplay}</span>
+                <span class="text-slate-500">${r.dateStr}｜評分者：${r.scorerRole} ${r.scorerCode} ${r.scorerName}</span>
+              </div>
+              ${isNeg ? `<p class="text-slate-700"><strong>地點：</strong>${r.specificLocation}｜<strong>原因：</strong>${r.deductionItems} ${r.otherNote}</p>` : ''}
+              ${photosHtml}
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="promptModifyRecord('${r.recordId}', '${r.scoreDisplay}')" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700">改分</button>
+              <button type="button" onclick="confirmDeleteRecord('${r.recordId}')" class="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-xs font-bold text-rose-800">刪除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function promptModifyRecord(recordId, currentDisplay) {
+      const val = prompt(`請輸入新的加減分數（範圍 -1.0 至 +1.0，目前為 ${currentDisplay}）：`, currentDisplay);
+      if (val === null) return;
+      const num = Number(val);
+      if (isNaN(num) || num < -1 || num > 1) {
+        showToast('分數必須介於 -1.0 至 +1.0 之間。', 'warning');
+        return;
+      }
+      const res = await callApi('adminModifyRecord', {
+        recordId,
+        mode: 'update',
+        newScoreTenth: Math.round(num * 10)
+      });
+      showToast(res.message, 'success');
+      await loadAdminDashboard();
+    }
+
+    async function confirmDeleteRecord(recordId) {
+      if (!confirm('確定要將此筆測試紀錄標記為「已刪除」嗎？')) return;
+      const res = await callApi('adminModifyRecord', { recordId, mode: 'delete' });
+      showToast(res.message, 'success');
+      await loadAdminDashboard();
+    }
+
+    // =========================================================================
+    // 9. 成績總表結算與 CSV 匯出
+    // =========================================================================
+    async function loadAdminWeeklySummary() {
+      const week = Number(document.getElementById('adm-sum-week').value);
+      const data = await callApi('getWeeklySummary', { week });
+      APP_STATE.adminSummaryData = data;
+      renderSummaryTable();
+    }
+
+    function switchSummaryGrade(g) {
+      APP_STATE.adminSummaryGrade = g;
+      [1, 2, 3].forEach(idx => {
+        const btn = document.getElementById('sum-gbtn-' + idx);
+        btn.className = idx === g
+          ? 'px-3.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs'
+          : 'px-3.5 py-1.5 rounded-lg text-slate-600';
+      });
+      renderSummaryTable();
+    }
+
+    function renderSummaryTable() {
+      const data = APP_STATE.adminSummaryData;
+      if (!data) return;
+      const g = APP_STATE.adminSummaryGrade;
+      const rows = (data.grades || {})[String(g)] || [];
+      const tbody = document.getElementById('adm-summary-tbody');
+
+      tbody.innerHTML = rows.map(c => {
+        const fmt = t => (t / 10).toFixed(1);
+        const inpVal = t => (t === null || t === undefined) ? '' : (t / 10).toFixed(1);
+        return `
+          <tr data-class-id="${c.classId}" class="hover:bg-slate-50">
+            <td class="py-2 px-2 font-bold text-slate-900">${c.classDisplay}</td>
+            <td class="py-2 px-2">${fmt(c.pubTenth)}</td>
+            <td class="py-2 px-2">${fmt(c.respTenth)}</td>
+            <td class="py-2 px-2">${fmt(c.toiletTenth)}</td>
+            <td class="py-2 px-2">${fmt(c.teacherTenth)}</td>
+            <td class="py-1.5 px-1 bg-slate-50"><input type="number" step="0.1" value="${inpVal(c.recycleTenth)}" class="adj-rec w-16 text-center rounded border border-slate-300 py-1 text-xs" /></td>
+            <td class="py-1.5 px-1 bg-slate-50"><input type="number" step="0.1" value="${inpVal(c.trashTenth)}" class="adj-trash w-16 text-center rounded border border-slate-300 py-1 text-xs" /></td>
+            <td class="py-1.5 px-1 bg-slate-50"><input type="number" step="0.1" value="${inpVal(c.otherTenth)}" class="adj-other w-16 text-center rounded border border-slate-300 py-1 text-xs" /></td>
+            <td class="py-2 px-2 font-bold text-teal-700">${fmt(c.subtotalTenth)}</td>
+            <td class="py-2 px-2 text-slate-500">${fmt(c.baseTenth)}</td>
+            <td class="py-2 px-2 font-extrabold text-slate-900">${fmt(c.totalTenth)}</td>
+            <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-xs font-bold ${c.rank <= 3 ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}">${c.rank}</span></td>
+            <td class="py-1.5 px-2 bg-slate-50"><input type="text" value="${c.remark || ''}" class="adj-remark w-full rounded border border-slate-300 px-2 py-1 text-xs text-left" /></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function saveCurrentGradeAdjustments() {
+      const data = APP_STATE.adminSummaryData;
+      if (!data) return;
+      const items = [];
+      document.querySelectorAll('#adm-summary-tbody tr').forEach(tr => {
+        const clsId = tr.dataset.classId;
+        const recStr = tr.querySelector('.adj-rec').value.trim();
+        const trStr = tr.querySelector('.adj-trash').value.trim();
+        const othStr = tr.querySelector('.adj-other').value.trim();
+        const remark = tr.querySelector('.adj-remark').value.trim();
+        items.push({
+          classId: clsId,
+          recycleTenth: recStr === '' ? '' : Math.round(Number(recStr) * 10),
+          trashTenth: trStr === '' ? '' : Math.round(Number(trStr) * 10),
+          otherTenth: othStr === '' ? '' : Math.round(Number(othStr) * 10),
+          remark
+        });
+      });
+
+      const updated = await callApi('saveWeeklyAdjustments', {
+        term: data.term,
+        week: data.week,
+        items
+      });
+      APP_STATE.adminSummaryData = updated;
+      renderSummaryTable();
+      showToast('✅ [測試暫存] 本頁額外加減分與名次已重新結算！', 'success');
+    }
+
+    async function downloadWeeklyExcel() {
+      const week = Number(document.getElementById('adm-sum-week').value);
+      const data = await callApi('getWeeklySummary', { week });
+      const lines = ['\uFEFF班別,公共區,責任區,班廁,師長,回收,一般垃圾,其他,加減小計,基本分,得分,名次,備註'];
+      [1, 2, 3].forEach(g => {
+        (data.grades[String(g)] || []).forEach(c => {
+          const f = v => (v === null || v === undefined) ? '' : (v / 10).toFixed(1);
+          lines.push([
+            c.classDisplay, f(c.pubTenth), f(c.respTenth), f(c.toiletTenth), f(c.teacherTenth),
+            f(c.recycleTenth), f(c.trashTenth), f(c.otherTenth), f(c.subtotalTenth),
+            f(c.baseTenth), f(c.totalTenth), c.rank, `"${(c.remark || '').replace(/"/g, '""')}"`
+          ].join(','));
+        });
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `測試匯出_${data.term}_第${week}週整潔成績總表.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('📥 已匯出測試版 CSV 成績總表（可用 Excel 開啟）！', 'success');
+    }
+
+    // =========================================================================
+    // 10. 管理者補登、列印與設定
+    // =========================================================================
+    function updateBackfillLocationOptions() {
+      if (!APP_STATE.scorerContext) return;
+      const clsId = document.getElementById('bf-class').value;
+      const area = document.getElementById('bf-area').value;
+      const areaInfo = (APP_STATE.scorerContext.cleaningAreas || {})[clsId] || {};
+      const locSel = document.getElementById('bf-location');
+      locSel.innerHTML = '';
+
+      let list = [];
+      if (area === '公共區') list = areaInfo.publicLocations || [];
+      else if (area === '班廁') {
+        const rawToilet = CLASS_TOILET_MAP[clsId] || '';
+        const parts = rawToilet.split(/[;；]+/).map(s => s.trim()).filter(Boolean);
+        list = parts.length > 1 ? [rawToilet].concat(parts) : [rawToilet];
+      } else {
+        list = ['教室內部', '窗戶與窗台', '教室外部走廊', '垃圾與資源回收區'].concat(areaInfo.sinkLocations || []);
+      }
+
+      list.forEach(l => {
+        const opt = document.createElement('option');
+        opt.value = l;
+        opt.textContent = l;
+        locSel.appendChild(opt);
+      });
+
+      const pillsBox = document.getElementById('bf-pills');
+      pillsBox.innerHTML = '';
+      const deductions = (APP_STATE.scorerContext.deductionItems || {})[area] || [];
+      deductions.forEach(it => {
+        const lbl = document.createElement('label');
+        lbl.className = 'inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-300 text-[11px] cursor-pointer';
+        lbl.innerHTML = `<input type="checkbox" value="${it.name}" class="bf-item-chk" /><span>${it.name}</span>`;
+        pillsBox.appendChild(lbl);
+      });
+    }
+
+    function toggleBackfillDeductionBox() {
+      const val = Number(document.getElementById('bf-score').value);
+      const box = document.getElementById('bf-deduct-box');
+      if (val < 0) box.classList.remove('hidden');
+      else box.classList.add('hidden');
+    }
+
+    async function submitAdminBackfill() {
+      const dateStr = document.getElementById('bf-date').value;
+      const week = Number(document.getElementById('bf-week').value);
+      const classId = document.getElementById('bf-class').value;
+      const area = document.getElementById('bf-area').value;
+      const scoreTenth = Math.round(Number(document.getElementById('bf-score').value) * 10);
+      const specificLocation = document.getElementById('bf-location').value;
+      const checkedItems = Array.from(document.querySelectorAll('.bf-item-chk:checked')).map(c => c.value);
+      const fileInput = document.getElementById('bf-photos');
+      const files = Array.from(fileInput.files || []);
+
+      if (scoreTenth < 0 && files.length === 0) {
+        showToast('扣分補登同樣必須附上傳現場照片。', 'warning');
+        return;
+      }
+
+      const res = await callApi('adminBackfillScore', {
+        dateStr,
+        week,
+        classId,
+        area,
+        scoreTenth,
+        isCorrection: true,
+        specificLocation,
+        deductionItems: checkedItems
+      });
+
+      for (let i = 0; i < files.length; i++) {
+        const b64 = await compressImageFile(files[i], 1024, 0.72);
+        await callApi('uploadPhoto', { recordId: res.recordId, seq: i + 1, base64Data: b64 });
+      }
+      fileInput.value = '';
+      showToast('✅ [測試暫存] 管理者補登已完成！', 'success');
+    }
+
+    async function generateAndPrintSheet() {
+      const week = Number(document.getElementById('pr-week').value);
+      const targetGrade = Number(document.getElementById('pr-grade').value);
+      const area = document.getElementById('pr-area').value;
+      const scorerType = document.getElementById('pr-scorer-type').value;
+
+      const data = await callApi('getPrintSheetData', { week, targetGrade, area, scorerType });
+      const gText = { 1: '一年級', 2: '二年級', 3: '三年級' }[targetGrade];
+
+      const rowsHtml = data.classRows.map((r, idx) => `
+        <tr>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.classNum}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[1].scoreDisplay}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[1].slip ? '✓' : ''}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[2].scoreDisplay}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[2].slip ? '✓' : ''}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[3].scoreDisplay}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[3].slip ? '✓' : ''}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[4].scoreDisplay}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[4].slip ? '✓' : ''}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[5].scoreDisplay}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px;">${r.days[5].slip ? '✓' : ''}</td>
+          <td style="border:1px solid #000; text-align:center; padding:3px; font-weight:bold;">${r.totalDisplay}</td>
+          ${idx === 0 ? `<td rowspan="16" style="border:1px solid #000; padding:6px; font-size:11px; vertical-align:top; text-align:left; line-height:1.45; width:34%;">
+            1.每天加減分上下限均為 1 分。（如+0.7 或-0.2）<br/>
+            2.評分時間：【早上 09：55 至 10：10】。<br/>
+            3.有扣分時於線上勾選輔導單細項並拍照上傳存查。<br/>
+            4.遇幹部訓練、段考、模擬考或全校活動，依規定停止評分。<br/>
+            5.次日仍發現相同缺失，加倍扣分；第三日又發現相同缺失，除仍加倍扣分外，並通知衛生組長處理。<br/>
+            6.本表由系統自動彙整產出，供衛生組存查。
+          </td>` : ''}
+        </tr>
+      `).join('');
+
+      const printArea = document.getElementById('print-area');
+      printArea.innerHTML = `
+        <div style="font-family: 'Noto Sans TC', serif; color:#000;">
+          <h2 style="text-align:center; font-size:18px; font-weight:bold; margin-bottom:6px;">【國立嘉義女子高級中學整潔評分表（測試版）】</h2>
+          <p style="font-size:13px; margin-bottom:4px;">
+            評分種類：<strong>${area}</strong>（${scorerType}） &nbsp;&nbsp;
+            <strong>${data.term}-第 ${data.week} 週 (${data.displayRange})</strong>
+          </p>
+          <p style="font-size:13px; margin-bottom:8px;">
+            被評分的年級：<strong>${gText}</strong> &nbsp;&nbsp;&nbsp;&nbsp;
+            評分者姓名/班級：<strong>${data.scorerInfoText}</strong>
+          </p>
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead>
+              <tr>
+                <th style="border:1px solid #000; padding:4px;">班別</th>
+                <th style="border:1px solid #000; padding:4px;">一</th>
+                <th style="border:1px solid #000; padding:4px; font-size:10px;">輔導單</th>
+                <th style="border:1px solid #000; padding:4px;">二</th>
+                <th style="border:1px solid #000; padding:4px; font-size:10px;">輔導單</th>
+                <th style="border:1px solid #000; padding:4px;">三</th>
+                <th style="border:1px solid #000; padding:4px; font-size:10px;">輔導單</th>
+                <th style="border:1px solid #000; padding:4px;">四</th>
+                <th style="border:1px solid #000; padding:4px; font-size:10px;">輔導單</th>
+                <th style="border:1px solid #000; padding:4px;">五</th>
+                <th style="border:1px solid #000; padding:4px; font-size:10px;">輔導單</th>
+                <th style="border:1px solid #000; padding:4px;">加總</th>
+                <th style="border:1px solid #000; padding:4px;">評 分 說 明</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+      printArea.classList.remove('hidden');
+      window.print();
+      printArea.classList.add('hidden');
+    }
+
+    async function loadCalendarEvents() {
+      const res = await callApi('manageCalendar', { subAction: 'list' });
+      const box = document.getElementById('cal-events-list');
+      if (!res.events || res.events.length === 0) {
+        box.innerHTML = '<p class="text-slate-400">目前尚無登記特殊停評活動。</p>';
+        return;
+      }
+      box.innerHTML = res.events.map(ev => `
+        <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-slate-900 text-sm">${ev.eventName}（${ev.startDate} ~ ${ev.endDate}）</p>
+            <p class="text-slate-600 mt-0.5">${ev.allSchoolStop ? '🛑 全校停評' : `高一(A:${ev.g1A?'停':'評'}/B:${ev.g1B?'停':'受'})｜高二(A:${ev.g2A?'停':'評'}/B:${ev.g2B?'停':'受'})｜高三(A:${ev.g3A?'停':'評'}/B:${ev.g3B?'停':'受'})`}</p>
+          </div>
+          <button type="button" onclick="deleteCalendarEvent('${ev.eventId}')" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 font-bold">刪除</button>
+        </div>
+      `).join('');
+    }
+
+    async function saveCalendarEvent() {
+      const ev = {
+        eventName: document.getElementById('cal-name').value.trim(),
+        startDate: document.getElementById('cal-start').value,
+        endDate: document.getElementById('cal-end').value || document.getElementById('cal-start').value,
+        enabled: true,
+        allSchoolStop: document.getElementById('cal-all-stop').checked,
+        g1A: document.getElementById('cal-g1a').checked,
+        g1B: document.getElementById('cal-g1b').checked,
+        g2A: document.getElementById('cal-g2a').checked,
+        g2B: document.getElementById('cal-g2b').checked,
+        g3A: document.getElementById('cal-g3a').checked,
+        g3B: document.getElementById('cal-g3b').checked
+      };
+      if (!ev.eventName || !ev.startDate) {
+        showToast('請填寫活動名稱與開始日期。', 'warning');
+        return;
+      }
+      const res = await callApi('manageCalendar', { subAction: 'save', event: ev });
+      showToast(res.message, 'success');
+      await loadCalendarEvents();
+    }
+
+    async function deleteCalendarEvent(eventId) {
+      if (!confirm('確定要刪除此筆活動設定嗎？')) return;
+      const res = await callApi('manageCalendar', { subAction: 'delete', eventId });
+      showToast(res.message, 'success');
+      await loadCalendarEvents();
+    }
+
+    async function saveSystemSettings() {
+      const res = await callApi('updateSystemSettings', {
+        academicYear: document.getElementById('set-year').value,
+        semester: document.getElementById('set-sem').value,
+        currentWeek: Number(document.getElementById('set-cur-week').value),
+        rotationWeek: Number(document.getElementById('set-rot-week').value),
+        broadcastText: document.getElementById('set-broadcast').value,
+        newPasscode: document.getElementById('set-new-passcode').value,
+        newAdminPassword: document.getElementById('set-new-admin-pw').value
+      });
+      document.getElementById('set-new-passcode').value = '';
+      document.getElementById('set-new-admin-pw').value = '';
+      showToast(res.message, 'success');
+      await loadPublicInit();
+    }
+
+    function toggleCustomTitle() {
+      const sel = document.getElementById('ts-new-title-sel').value;
+      const cust = document.getElementById('ts-new-title-custom');
+      if (sel === '其他') cust.classList.remove('hidden');
+      else { cust.classList.add('hidden'); cust.value = ''; }
+    }
+
+    async function loadAdminUserLists() {
+      const res = await callApi('manageUsers', { subAction: 'getLists' });
+      const box = document.getElementById('ts-list-box');
+      APP_STATE.teacherScorers = res.teacherScorers || [];
+      if (APP_STATE.teacherScorers.length === 0) {
+        box.innerHTML = '<p class="text-slate-400 text-xs">目前無師長名單。</p>';
+        return;
+      }
+      box.innerHTML = APP_STATE.teacherScorers.map((t, idx) => `
+        <div class="flex items-center justify-between p-2.5 rounded-xl border bg-slate-50 border-slate-200 shadow-sm">
+          <div class="flex items-center gap-3">
+            <div class="flex flex-col gap-1 items-center">
+              <button type="button" onclick="moveTeacherScorer(${idx}, -1)" class="text-slate-400 hover:text-slate-700 leading-none p-1 rounded hover:bg-slate-200" ${idx === 0 ? 'disabled' : ''}>▲</button>
+              <button type="button" onclick="moveTeacherScorer(${idx}, 1)" class="text-slate-400 hover:text-slate-700 leading-none p-1 rounded hover:bg-slate-200" ${idx === APP_STATE.teacherScorers.length - 1 ? 'disabled' : ''}>▼</button>
+            </div>
+            <div>
+              <span class="font-bold text-slate-800 text-base">${t.name}</span>
+              <span class="text-xs text-slate-500 ml-1">（${t.title || '師長'}）</span>
+            </div>
+          </div>
+          <button type="button" onclick="deleteTeacherScorer('${t.name}')" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 text-xs font-bold hover:bg-rose-200">刪除</button>
+        </div>
+      `).join('');
+    }
+
+    async function deleteTeacherScorer(name) {
+      if (!confirm('確定要刪除師長「' + name + '」嗎？')) return;
+      const res = await callApi('manageUsers', { subAction: 'deleteTeacherScorer', name });
+      showToast(res.message, 'success');
+      await loadAdminUserLists();
+    }
+
+    async function moveTeacherScorer(index, direction) {
+      const list = [...APP_STATE.teacherScorers];
+      if (index + direction < 0 || index + direction >= list.length) return;
+      const temp = list[index];
+      list[index] = list[index + direction];
+      list[index + direction] = temp;
+      const namesOrder = list.map(t => t.name);
+      await callApi('manageUsers', { subAction: 'reorderTeacherScorers', namesOrder });
+      await loadAdminUserLists();
+    }
+
+    async function saveTeacherScorerUser() {
+      const name = document.getElementById('ts-new-name').value.trim();
+      const selTitle = document.getElementById('ts-new-title-sel').value;
+      const custTitle = document.getElementById('ts-new-title-custom').value.trim();
+      const title = selTitle === '其他' ? custTitle : selTitle;
+      const password = document.getElementById('ts-new-pin').value.trim();
+      if (!name) {
+        showToast('請輸入師長姓名。', 'warning');
+        return;
+      }
+      const res = await callApi('manageUsers', { subAction: 'saveTeacherScorer', name, title, password });
+      showToast(res.message, 'success');
+      document.getElementById('ts-new-name').value = '';
+      document.getElementById('ts-new-title-sel').value = '主任';
+      document.getElementById('ts-new-title-custom').value = '';
+      document.getElementById('ts-new-title-custom').classList.add('hidden');
+      document.getElementById('ts-new-pin').value = '';
+      await loadAdminUserLists();
+    }
+
+    async function batchImportHomeroomUsers() {
+      const rawText = document.getElementById('hr-batch-textarea').value.trim();
+      if (!rawText) {
+        showToast('請先貼上導師名單資料。', 'warning');
+        return;
+      }
+      try {
+        const res = await callApi('manageUsers', { subAction: 'batchImportHomeroom', rawText });
+        showToast(res.message, 'success');
+        document.getElementById('hr-batch-textarea').value = '';
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function resetSingleHomeroomPw() {
+      const teacherCode = document.getElementById('hr-reset-code').value.trim();
+      if (!teacherCode) {
+        showToast('請輸入要重設密碼的教師 4 位數代號。', 'warning');
+        return;
+      }
+      try {
+        const res = await callApi('manageUsers', { subAction: 'resetHomeroomPassword', teacherCode });
+        showToast(res.message, 'success');
+        document.getElementById('hr-reset-code').value = '';
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+  </script>
+</body>
+</html>
